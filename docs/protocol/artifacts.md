@@ -110,6 +110,14 @@ Defines the enduring reason for the work:
 - constraints that acceptable solutions must satisfy
 - related tickets, when they are sources of business context
 
+Success criteria and constraints bind later sessions, so list under them only what
+the user stated or explicitly confirmed. Put every other candidate under a separate
+`## Proposed, not confirmed` heading, including a suggestion the agent made earlier
+in the same conversation that the user did not answer. A user's question about
+whether something is feasible is not a request for it. Later sessions treat that
+section as open questions: they do not design or build for an item until the user
+confirms it, and then move it. Omit the heading when it would be empty.
+
 Change an intent only when its purpose or scope changes. Describe the outcome without
 summarising the feature list or prescribing implementation choices. Technical
 design decisions and execution details belong in the ledger or warranted

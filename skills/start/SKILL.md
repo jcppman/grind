@@ -28,7 +28,9 @@ so the session records the init it works on. Call it again if the work moves to
 another init.
 
 Report the working path, the branch's state against its remote (`git status -sb`
-there), review notes, discrepancies, and the recorded next action. Do the work in the
+there), review notes, discrepancies, and the recorded next action. When the intent
+has a `Proposed, not confirmed` section, list its items as questions for the user
+and do not design or build for them until the user confirms them. Do the work in the
 reported path. If the user gave a task, carry it out within the current
 specification, plan, ledger, and conversation. Otherwise ask what they want to do and
 wait; the next action is never executed automatically and a bare start does not

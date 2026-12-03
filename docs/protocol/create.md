@@ -4,7 +4,12 @@ Creation captures intent; it does not authorize implementation or checkout chang
 Before writing the intent, ask focused clarification questions when uncertainty
 about the desired outcome, scope, success criteria, or constraints would materially
 change what is recorded. Use the current conversation to avoid asking questions
-already answered. Do not turn plausible assumptions into agreed requirements.
+already answered. Do not turn plausible assumptions into agreed requirements; the
+agent's own earlier proposals count as assumptions until the user confirms them.
+Record them as the intent contract describes under
+[`intent.md`](artifacts.md#intentmd). After writing the intent, show the user its
+success criteria and its unconfirmed proposals in the reply and ask which
+proposals to accept or drop.
 Design and execution choices that can wait belong as open questions in the ledger,
 with clarification or investigation as the next action when needed.
 
