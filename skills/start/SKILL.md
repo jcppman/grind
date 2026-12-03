@@ -29,8 +29,10 @@ another init.
 
 Report the working path, the branch's state against its remote (`git status -sb`
 there), review notes, discrepancies, and the recorded next action. When the intent
-has a `Proposed, not confirmed` section, list its items as questions for the user
-and do not design or build for them until the user confirms them. Do the work in the
+has a `Proposed, not confirmed` section, or the ledger records proposals the user
+has not agreed to, list those items as questions for the user and do not design or
+build for them until the user confirms them. This applies also where the recorded
+next action depends on such a proposal. Do the work in the
 reported path. If the user gave a task, carry it out within the current
 specification, plan, ledger, and conversation. Otherwise ask what they want to do and
 wait; the next action is never executed automatically and a bare start does not
