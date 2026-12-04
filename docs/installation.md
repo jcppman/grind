@@ -76,10 +76,22 @@ loads the init, finds or creates its worktree, and then asks what you want to do
 unless you also gave a task. Both accept a unique fragment of the init ID and offer
 available inits for selection when none is given.
 
+## Antigravity installation
+
+Install the Claude Code plugin first, then convert its marketplace checkout:
+
+```sh
+agy plugin install ~/.claude/plugins/marketplaces/grind
+```
+
+Antigravity copies the plugin and does not update the copy by itself. Its skills
+have no `grind:` prefix, so invoke `start`, `context` and the others by their
+bare names. Start a fresh `agy` session after installation.
+
 ## Updating
 
 `npm run update-plugin` refreshes the `grind` marketplace and reinstalls the plugin
-in both hosts. Set `CODEX=<path>` when the `codex` on PATH has no `plugin` command.
+in Claude Code, Codex and Antigravity. Set `CODEX=<path>` when the `codex` on PATH has no `plugin` command.
 Start a fresh session afterwards.
 
 ## Workspace setup
