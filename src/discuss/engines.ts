@@ -3,6 +3,7 @@ import { access, constants, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { GrindError } from '../errors.ts';
+import { isRecord } from '../frontmatter.ts';
 import type { Engine, EngineSettings } from './config.ts';
 import type { TurnKind } from './protocol.ts';
 
@@ -39,7 +40,7 @@ export async function resolveExecutable(engine: Engine, settings: EngineSettings
     source = 'personal';
   } else {
     for (const dir of (env['PATH'] ?? '').split(path.delimiter).filter(Boolean)) {
-      const file = path.join(dir, engine);
+      const file = path.join(dir, engine === 'antigravity' ? 'agy' : engine);
       try {
         await access(file, constants.X_OK);
       } catch {
@@ -79,6 +80,17 @@ export interface EngineInvocation {
 
 /** The working directory must be participant scratch space; the sandbox permits writes there. */
 export function engineArgs(invocation: EngineInvocation): string[] {
+  if (invocation.engine === 'antigravity') {
+    const args = [
+      '--model', invocation.model, '--sandbox', '--disable-slash-commands',
+      '--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', invocation.schemaFile,
+    ];
+    if (invocation.resume) {
+      if (!invocation.sessionId) throw new GrindError('DISCUSSION_STATE', 'Resuming Antigravity requires its conversation ID');
+      args.push('--conversation', invocation.sessionId);
+    }
+    return args;
+  }
   if (invocation.engine === 'claude') {
     if (invocation.sessionId === null) throw new GrindError('DISCUSSION_STATE', 'Claude turns require an explicit session ID');
     return [
@@ -121,6 +133,24 @@ export function parseEngineOutput(engine: Engine, stdout: string, lastMessage: s
     } catch {
       // Partial lines from an interrupted engine carry no result.
     }
+  }
+  if (engine === 'antigravity') {
+    const init = events.find((event) => event['event'] === 'init');
+    const result = events.findLast((event) => event['event'] === 'result')?.['result'];
+    const sessionId = init?.['conversation_id'];
+    const details = init?.['init'];
+    const model = isRecord(details) ? details['model'] : null;
+    let error: string | null = null;
+    if (!isRecord(result)) error = 'Antigravity produced no result event';
+    else if (result['status'] !== 'SUCCESS') error = String(result['error'] ?? result['status'] ?? 'Antigravity turn failed');
+    else if (!isRecord(result['structured_output'])) error = 'Antigravity produced no structured result';
+    else if (typeof sessionId !== 'string' || !sessionId) error = 'Antigravity produced no conversation ID';
+    return {
+      sessionId: typeof sessionId === 'string' ? sessionId : null,
+      model: typeof model === 'string' ? model : null,
+      output: error === null && isRecord(result) ? result['structured_output'] : null,
+      error,
+    };
   }
   if (engine === 'claude') {
     const init = events.find((event) => event['type'] === 'system' && event['subtype'] === 'init');

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { GrindError } from '../errors.ts';
 import { isRecord } from '../frontmatter.ts';
 
-export const ENGINES = ['claude', 'codex'] as const;
+export const ENGINES = ['claude', 'codex', 'antigravity'] as const;
 export type Engine = (typeof ENGINES)[number];
 export const MAX_PARTICIPANTS = 8;
 

@@ -56,7 +56,7 @@ progress, and no running process has its working directory inside it (checked wi
 `lsof`). Branches are never deleted.
 
 On macOS, `grind discuss` (skill `/grind:discuss`) runs a bounded discussion between
-configured Codex and Claude CLI agents that sees the owning init's context and
+configured Codex, Claude and Antigravity CLI agents that sees the owning init's context and
 applies a plan change only when every participant accepts the same revision; see
 [discussions](docs/discussions.md).
 

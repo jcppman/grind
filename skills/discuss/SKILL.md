@@ -1,6 +1,6 @@
 ---
 name: discuss
-description: Start, follow, answer or stop a bounded Grind discussion in which several configured Codex and Claude CLI agents assess a brief, one writer drafts a proposal, and every participant must accept the exact same revision. Use for /grind:discuss, or whenever the user wants agents to discuss, debate, review or agree on a design, plan or document, including "have Codex and Claude review this plan" or "update plan.md only if the reviewers agree". macOS only.
+description: Start, follow, answer or stop a bounded Grind discussion in which several configured Codex, Claude and Antigravity CLI agents assess a brief, one writer drafts a proposal, and every participant must accept the exact same revision. Use for /grind:discuss, or whenever the user wants agents to discuss, debate, review or agree on a design, plan or document, including "have Codex and Claude review this plan" or "update plan.md only if the reviewers agree". macOS only.
 ---
 
 Grind runs the discussion in a detached local runner; this chat starts it, waits for

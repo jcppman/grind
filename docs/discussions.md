@@ -56,7 +56,7 @@ file and field.
       "participants": [
         { "id": "architect", "engine": "claude", "model": "opus", "role": "architect" },
         { "id": "critic", "engine": "codex", "model": "gpt-6-astra", "role": "critic" },
-        { "id": "operator", "engine": "claude", "model": "sonnet", "role": "operator" }
+        { "id": "operator", "engine": "antigravity", "model": "gemini-4-neon-high", "role": "operator" }
       ],
       "writer": "architect"
     }
@@ -66,10 +66,10 @@ file and field.
 ```
 
 Model names are passed to the CLI unchanged and are never substituted. The result
-records the model Claude reports; Codex does not report one.
+records the model Claude or Antigravity reports; Codex does not report one.
 
 `engines` is accepted only in personal configuration. Without it, Grind uses the
-first executable of that name on `PATH`. Pin the real
+first executable on `PATH` named `claude`, `codex` or `agy` for the selected engine. Pin the real
 CLI when the first one on `PATH` is a wrapper that changes accounts or settings.
 Grind records the resolved path and version, and keeps the `CLAUDE_CONFIG_DIR`
 that was in effect at start; it never records credentials.
@@ -113,6 +113,7 @@ candidate.
   that Go-based CLIs need for TLS. Claude exits if the sandbox cannot start and
   never retries a blocked command unsandboxed. MCP servers stay off
   (`--strict-mcp-config`). User settings, hooks and instructions load.
+- Antigravity runs `agy` with `--sandbox`, reads a structured response, and resumes its conversation by ID on later turns. Use `agy models` to list model IDs available to your account.
 - Codex runs with `sandbox_mode="workspace-write"` and
   `sandbox_workspace_write.network_access=true`, then `exec resume <thread>`.
   User Codex configuration, plugins and hooks still load.

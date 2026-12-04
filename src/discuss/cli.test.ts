@@ -66,3 +66,14 @@ test('engine output parsing distinguishes structured answers, errors and interru
   assert.deepEqual(codex, { sessionId: 't1', model: null, output: { c: 3 }, error: null });
   assert.match(parseEngineOutput('codex', '{"type":"thread.started","thread_id":"t1"}\n{"type":"turn.failed","error":{"message":"quota"}}\n', null).error!, /quota/);
 });
+
+test('Antigravity preserves conversation identity and rejects incomplete or failed results', () => {
+  const init = JSON.stringify({ event: 'init', conversation_id: 'sid', init: { model: 'gemini-4-neon-high' } });
+  const result = (body: object) => parseEngineOutput('antigravity', init + '\n' + JSON.stringify({ event: 'result', result: body }), null);
+  assert.deepEqual(result({ status: 'SUCCESS', structured_output: { answer: 'ok' } }), {
+    sessionId: 'sid', model: 'gemini-4-neon-high', output: { answer: 'ok' }, error: null,
+  });
+  assert.match(result({ status: 'SUCCESS', response: 'partial' }).error!, /no structured result/);
+  assert.equal(result({ status: 'ERROR', error: 'quota' }).error, 'quota');
+  assert.match(parseEngineOutput('antigravity', init, null).error!, /no result/);
+});

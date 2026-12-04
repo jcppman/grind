@@ -13,7 +13,7 @@ const MAX_WAIT_SECONDS = 86_400;
 
 export const DISCUSS_USAGE = `Usage: grind discuss <action> [options] --json
 
-Bounded discussions between configured Codex and Claude CLI participants (macOS).
+Bounded discussions between configured Codex, Claude and Antigravity CLI participants (macOS).
 Runtime state is private to this machine under $XDG_STATE_HOME/grind/discussions.
 
   start --brief-file <file> [--preset <name>] [--init <id> | --no-init]

@@ -181,7 +181,10 @@ async function runTurn(assignment: Assignment, attempt: string, probe: ProcessPr
       resolve({ code, error: null });
     });
     engine.stdin.on('error', () => undefined);
-    engine.stdin.end(brief);
+    const input = assignment.engine === 'antigravity'
+      ? JSON.stringify({ event: 'user', message: { content: brief } }) + '\n'
+      : brief;
+    engine.stdin.end(input);
   });
   await Promise.all([new Promise((resolve) => stdoutLog.end(resolve)), new Promise((resolve) => stderrLog.end(resolve))]);
   // An interrupted worker leaves no outcome; the runner reconciles from the recorded launch and output.
