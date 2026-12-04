@@ -1,6 +1,6 @@
 {
   "name": "grind",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "private": true,
   "description": "Vendor-neutral CLI and plugin for resumable development initiatives",
   "type": "module",

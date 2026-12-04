@@ -40,7 +40,10 @@ it without blocking the user, executes caller assignments when participating, an
    to discuss alone never authorizes changing a plan or ledger.
 5. Run `discuss start --brief-file <file> [--preset <name>] [--init <id>|--no-init]
    [--update-plan <file>]... --json`. Give a short progress update: the discussion
-   ID, the owning init and the participants.
+   ID and owning init. Use the start result to name the writer and reviewers, each
+   participant’s role, and each managed participant’s engine and configured model
+   selector. Identify a caller as the calling session. Label Codex’s selector as
+   configured because Codex does not report its runtime model.
 6. Wait and report in this turn by default. Use the follow-up options below only
    when the user requests background work or the turn cannot continue.
 
