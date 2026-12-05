@@ -21,6 +21,12 @@ corrections or successors. Keep artifact content paths workspace-relative. Readi
 Resolve the plugin root from this SKILL.md and run
 `node <plugin-root>/scripts/grind.mjs save [initiative] --message <checkpoint> --json`,
 with `--workspace <directory>` if needed. Report the returned commit or no-op.
+When another session already owns `ledger.md` or left uncommitted work in the init
+folder, use `grind contribute [initiative] --title <title>` instead of editing
+`ledger.md` or staging unrelated files. When compacting pending `updates/*.md`
+contributions into `ledger.md`, remove only the specific files reconciled.
+Newly added or modified binary/media files are blocked by default; pass `--allow-blobs`
+only when retention is justified by the protocol.
 Do not stage unrelated work, reset an index, push, or retry failed commits blindly.
 A failed commit preserves staged changes: inspect and resolve that state before
 retrying. A pending lifecycle journal must be resumed with its original close or archive

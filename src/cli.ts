@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
 import { inspectWorkspace } from './workspace-inspect.ts';
 import { contextCommand, formatContext } from './context.ts';
+import { contributeCommand } from './contribute.ts';
 import { createCommand, saveCommand } from './writes.ts';
 import { listCommand, statusCommand } from './commands.ts';
 import { archiveCommand, closeCommand } from './lifecycle-commands.ts';
@@ -32,6 +34,7 @@ Commands:
   note list [initiative]  list review notes
   note done <id>      resolve a review note
   save [initiative]   validate and persist its prepared checkpoint
+  contribute [initiative] commit a standalone contribution without touching ledger.md
   close [initiative]  mark it delivered or abandoned
   archive [initiative] move eligible closed work to read-only history
   dashboard           serve the local initiative dashboard
@@ -53,7 +56,13 @@ Options:
   --closed            list only closed initiatives
   --filter <text>     list only initiatives whose id, roadmap, phase, task,
                       next action, or result contains the text
-  --message <text>    checkpoint commit message for save
+  --message <text>    checkpoint commit message for save or contribute
+  --title <text>      contribution title for contribute
+  --body <text>       contribution body text for contribute
+  --body-file <path>  file containing contribution body for contribute
+  --revision <sha>    optional reviewed/tested revision for contribute
+  --pr <url>          optional pull request URL for contribute
+  --allow-blobs       allow binary/media files in save, contribute, or close
   --outcome <value>   delivered or abandoned for close
   --result <text>     result location or summary for close
   --notes <value>     handled or parked for close
@@ -83,6 +92,7 @@ export interface ParsedArgs {
   closed: boolean;
   force: boolean;
   removeWorktrees?: boolean;
+  allowBlobs?: boolean;
   dryRun?: boolean;
   idleDays?: number;
   workspace?: string;
@@ -91,6 +101,11 @@ export interface ParsedArgs {
   scope?: string;
   filter?: string;
   message?: string;
+  title?: string;
+  body?: string;
+  bodyFile?: string;
+  revision?: string;
+  pr?: string;
   outcome?: string;
   result?: string;
   notes?: string;
@@ -108,6 +123,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     else if (arg === '--closed') parsed.closed = true;
     else if (arg === '--force') parsed.force = true;
     else if (arg === '--remove-worktrees') parsed.removeWorktrees = true;
+    else if (arg === '--allow-blobs') parsed.allowBlobs = true;
     else if (arg === '--dry-run') parsed.dryRun = true;
     else if (arg === '--idle-days') {
       const value = argv[++i];
@@ -118,10 +134,14 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       if (value === undefined) throw new GrindError('USAGE', '--workspace requires a directory');
       parsed.workspace = value;
       i += 1;
-    } else if (['--scope', '--filter', '--message', '--outcome', '--result', '--notes', '--date', '--repo', '--init'].includes(arg)) {
+    } else if (arg === '--body-file') {
+      const value = argv[++i];
+      if (value === undefined) throw new GrindError('USAGE', '--body-file requires a value');
+      parsed.bodyFile = value;
+    } else if (['--scope', '--filter', '--message', '--title', '--body', '--revision', '--pr', '--outcome', '--result', '--notes', '--date', '--repo', '--init'].includes(arg)) {
       const value = argv[++i];
       if (value === undefined) throw new GrindError('USAGE', `${arg} requires a value`);
-      parsed[arg.slice(2) as 'scope' | 'filter' | 'message' | 'outcome' | 'result' | 'notes' | 'date' | 'repo' | 'init'] = value;
+      parsed[arg.slice(2) as 'scope' | 'filter' | 'message' | 'title' | 'body' | 'revision' | 'pr' | 'outcome' | 'result' | 'notes' | 'date' | 'repo' | 'init'] = value;
     } else if (arg.startsWith('--workspace=')) parsed.workspace = arg.slice('--workspace='.length);
     else if (arg === '-' && parsed.command === 'note') parsed.positional.push(arg);
     else if (arg.startsWith('-')) throw new GrindError('USAGE', `Unknown option ${arg}`);
@@ -167,14 +187,23 @@ export async function run(argv: readonly string[]): Promise<number> {
     if (args.command === 'start') {
       throw new GrindError('USAGE', '"grind start" was removed; use /grind:start, or grind worktree <initiative> for the working path');
     }
-    if (!['inspect', 'list', 'status', 'context', 'create', 'worktree', 'switch', 'note', 'save', 'close', 'archive', 'dashboard'].includes(args.command)) {
+    if (!['inspect', 'list', 'status', 'context', 'create', 'worktree', 'switch', 'note', 'save', 'contribute', 'close', 'archive', 'dashboard'].includes(args.command)) {
       throw new GrindError('USAGE', `Unknown command "${args.command}"`);
     }
     if (args.command !== 'note' && args.positional.length > (args.command === 'dashboard' ? 0 : 1)) {
       throw new GrindError('USAGE', `Too many arguments for "grind ${args.command}"`);
     }
-    for (const [option, command] of [['scope', 'create'], ['filter', 'list'], ['message', 'save'], ['outcome', 'close'], ['result', 'close'], ['notes', 'close'], ['date', 'close'], ['repo', 'worktree'], ['init', 'note'], ['force', 'switch']] as const) {
-      if (args[option] !== undefined && args[option] !== false && args.command !== command) throw new GrindError('USAGE', `--${option} is only supported by ${command}`);
+    for (const [option, command] of [['scope', 'create'], ['filter', 'list'], ['title', 'contribute'], ['body', 'contribute'], ['bodyFile', 'contribute'], ['revision', 'contribute'], ['pr', 'contribute'], ['outcome', 'close'], ['result', 'close'], ['notes', 'close'], ['date', 'close'], ['repo', 'worktree'], ['init', 'note'], ['force', 'switch']] as const) {
+      if (args[option] !== undefined && args[option] !== false && args.command !== command) {
+        const flag = option === 'bodyFile' ? 'body-file' : option;
+        throw new GrindError('USAGE', `--${flag} is only supported by ${command}`);
+      }
+    }
+    if (args.message !== undefined && !['save', 'contribute'].includes(args.command)) {
+      throw new GrindError('USAGE', '--message is only supported by save or contribute');
+    }
+    if (args.allowBlobs === true && !['save', 'contribute', 'close'].includes(args.command)) {
+      throw new GrindError('USAGE', '--allow-blobs is only supported by save, contribute, or close');
     }
     if (args.command === 'worktree' && args.positional.length !== 1) throw new GrindError('USAGE', 'worktree requires an initiative');
     const pruning = args.command === 'worktree' && args.positional[0] === 'prune';
@@ -186,6 +215,10 @@ export async function run(argv: readonly string[]): Promise<number> {
     if (args.open && args.closed) throw new GrindError('USAGE', '--open and --closed cannot be combined');
     if (args.command === 'create' && args.positional.length !== 1) throw new GrindError('USAGE', 'create requires an argument');
     if (args.command === 'save' && !args.message?.trim()) throw new GrindError('USAGE', 'save requires --message');
+    if (args.command === 'contribute') {
+      if (!args.title?.trim()) throw new GrindError('USAGE', 'contribute requires --title');
+      if (args.body !== undefined && args.bodyFile !== undefined) throw new GrindError('USAGE', 'contribute cannot combine --body and --body-file');
+    }
     if (args.command === 'close') {
       if (!['delivered', 'abandoned'].includes(args.outcome ?? '')) throw new GrindError('USAGE', 'close requires --outcome delivered|abandoned');
       if (!args.result?.trim()) throw new GrindError('USAGE', 'close requires --result');
@@ -227,12 +260,30 @@ export async function run(argv: readonly string[]): Promise<number> {
     } else if (args.command === 'note') {
       await runNote(context, args, json);
     } else if (args.command === 'save') {
-      const result = await saveCommand(context, identifier, args.message!);
+      const result = await saveCommand(context, identifier, args.message!, { ...(args.allowBlobs === true ? { allowBlobs: true } : {}) });
       emit(json, { ok: true, data: result }, result.saved ? `Saved ${result.id}: ${result.commit}` : `${result.id}: nothing to save`);
+      if (!json) for (const warning of result.warnings) process.stderr.write(`grind: warning: ${warning.message}\n`);
+    } else if (args.command === 'contribute') {
+      const body = args.body !== undefined
+        ? args.body
+        : args.bodyFile !== undefined
+          ? await readFile(args.bodyFile)
+          : await readStdinBuffer();
+      const result = await contributeCommand(context, identifier, {
+        title: args.title!,
+        body,
+        ...(args.revision === undefined ? {} : { revision: args.revision }),
+        ...(args.pr === undefined ? {} : { pr: args.pr }),
+        ...(args.message === undefined ? {} : { message: args.message }),
+        ...(args.allowBlobs === true ? { allowBlobs: true } : {}),
+      });
+      emit(json, { ok: true, data: result }, `Contributed to ${result.id}: ${result.relativePath} (${result.commit})`);
+      if (!json) for (const warning of result.warnings) process.stderr.write(`grind: warning: ${warning.message}\n`);
     } else if (args.command === 'close') {
-      const result = await closeCommand(context, identifier, { outcome: args.outcome as 'delivered' | 'abandoned', result: args.result!, notes: args.notes as 'handled' | 'parked', ...(args.date === undefined ? {} : { date: args.date }), ...(args.removeWorktrees === true ? { removeWorktrees: true } : {}) });
+      const result = await closeCommand(context, identifier, { outcome: args.outcome as 'delivered' | 'abandoned', result: args.result!, notes: args.notes as 'handled' | 'parked', ...(args.date === undefined ? {} : { date: args.date }), ...(args.removeWorktrees === true ? { removeWorktrees: true } : {}), ...(args.allowBlobs === true ? { allowBlobs: true } : {}) });
       const removal = result.worktrees === undefined ? '' : `\n${formatRemovedWorktrees(result.worktrees)}`;
       emit(json, { ok: true, data: result }, `Closed ${result.id}: ${result.commit ?? 'already committed'}${removal}`);
+      if (!json) for (const warning of result.warnings ?? []) process.stderr.write(`grind: warning: ${warning.message}\n`);
     } else if (args.command === 'archive') {
       const result = await archiveCommand(context, identifier);
       emit(json, { ok: true, data: result }, `Archived ${result.id} as ${result.archivedId}`);
@@ -293,10 +344,14 @@ async function runNote(context: Parameters<typeof addNote>[0], args: ParsedArgs,
   }
 }
 
-async function readStdin(): Promise<string> {
+async function readStdinBuffer(): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+async function readStdin(): Promise<string> {
+  return (await readStdinBuffer()).toString('utf8');
 }
 
 function emit(json: boolean, envelope: unknown, human: string | null): void {

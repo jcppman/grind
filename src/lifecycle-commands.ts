@@ -1,8 +1,9 @@
 import { lstat, mkdir, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { readInitiative } from './artifacts.ts';
+import { checkChangedBlobs } from './blobs.ts';
 import type { CommandContext } from './commands.ts';
-import { GrindError } from './errors.ts';
+import { GrindError, type Diagnostic } from './errors.ts';
 import { git } from './git.ts';
 import { inspectInitiative, type InitiativeInspection } from './inspect.ts';
 import { readNotes } from './notes.ts';
@@ -30,6 +31,7 @@ export interface CloseOptions {
   notes: 'handled' | 'parked';
   date?: string;
   removeWorktrees?: boolean;
+  allowBlobs?: boolean;
 }
 
 export interface ArchiveEligibility {
@@ -89,7 +91,7 @@ async function closeInitiative(context: CommandContext, identifier: string | und
     if (pending.length !== 1 || pending[0]?.kind !== 'close' || (identifier !== undefined && pending[0].target !== identifier)) {
       throw new GrindError('OPERATION_PENDING', 'Another lifecycle operation must be reconciled first', { operations: pending });
     }
-    return resumeClose(context.workspace, pending[0]);
+    return { ...(await resumeClose(context.workspace, pending[0])), warnings: [] as Diagnostic[] };
   }
   const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
   const inspection = await inspectInitiative(context.workspace, initiative);
@@ -99,6 +101,7 @@ async function closeInitiative(context: CommandContext, identifier: string | und
   if (invalid.length > 0) throw new GrindError('ARTIFACT_INVALID', 'Repair initiative and repository records before closing', { diagnostics: invalid });
   assertVerification({ ...inspection.state }, options.outcome);
   await assertInitialIndexClean(context.workspace);
+  const { warnings } = await checkChangedBlobs(context.workspace.stateGitRoot, initiative.dir, { allowBlobs: options.allowBlobs === true });
   const pendingNotes = (await readNotes(inspection.dir)).length;
   if (options.notes === 'handled' && pendingNotes > 0) {
     throw new GrindError('PENDING_NOTES', `${pendingNotes} unresolved note(s) remain in notes.md; handle them or use --notes parked`);
@@ -111,7 +114,8 @@ async function closeInitiative(context: CommandContext, identifier: string | und
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new GrindError('USAGE', '--date must be YYYY-MM-DD');
   const operation = newLifecycleOperation('close', inspection.id, { outcome: options.outcome, result: options.result, notes: options.notes, date });
   await writeOperation(context.workspace, operation);
-  return resumeClose(context.workspace, operation);
+  const closed = await resumeClose(context.workspace, operation);
+  return { ...closed, warnings };
 }
 
 async function resumeClose(workspace: Workspace, operation: OperationRecord) {

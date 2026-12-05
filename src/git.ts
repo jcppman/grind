@@ -11,12 +11,17 @@ interface GitResult {
   stderr: string;
 }
 
-export async function git(args: readonly string[], cwd: string): Promise<GitResult> {
+export async function git(
+  args: readonly string[],
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<GitResult> {
   try {
     const { stdout, stderr } = await execFileAsync('git', [...args], {
       cwd,
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
+      ...(env === undefined ? {} : { env }),
     });
     return { ok: true, stdout, stderr };
   } catch (error) {

@@ -112,6 +112,14 @@ export async function contextCommand(context: CommandContext, identifier?: strin
     diagnostics.push(diagnostic('warning', 'REVIEWS_UNREADABLE', `Submitted reviews could not be read: ${(error as Error).message}`));
   }
   const pendingOperations = (await pendingOperationSummaries(context.workspace)).filter(op => op.target === inspection.id || `_archive/${op.target}` === inspection.id);
+  const contributions = record.documents
+    .filter((doc) => doc.relativePath.startsWith('updates/') && doc.relativePath.endsWith('.md'))
+    .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+    .filter((doc) => !seen.has(`${doc.path}#`))
+    .map((doc) => {
+      seen.add(`${doc.path}#`);
+      return source(doc) as ContextSource;
+    });
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -124,7 +132,7 @@ export async function contextCommand(context: CommandContext, identifier?: strin
     complete: Boolean(intent && ledger && record.index && inspection.state) && !hasErrors(diagnostics),
     roadmap: inspection.roadmap,
     roadmaps: record.roadmaps,
-    intent, constraints, ledger, repositories, notes, reviews, invokingCheckout, pendingOperations,
+    intent, constraints, ledger, contributions, repositories, notes, reviews, invokingCheckout, pendingOperations,
     diagnostics, navigation: links, entryRules: ENTRY_RULES,
   };
 }
@@ -143,6 +151,9 @@ export function formatContext(result: ContextResult): string {
     '## Purpose and constraints', renderSource(result.intent), ...result.constraints.map(renderSource),
     '## Roadmaps (planning context)', ...result.roadmaps.map(doc => renderSource({ ...doc, fragment: null })),
     '## Current checkpoint', renderSource(result.ledger),
+    ...(result.contributions.length > 0
+      ? [`## Pending contributions (${result.contributions.length})`, ...result.contributions.map(renderSource)]
+      : []),
     '## Observed state',
     ...result.repositories.map(repo => JSON.stringify(repo, null, 2)),
     `Review notes (${result.notes.length}):\n${JSON.stringify(result.notes, null, 2)}`,

@@ -20,7 +20,10 @@ Keep a concise verification summary in the ledger: the tested commit or artifact
 checks performed, results, and material limitations. Link stable CI runs or other
 evidence when useful. Retain raw logs, screenshots, or binaries only when they carry
 information needed for a future decision that is costly to reproduce; record why
-and identify the revision and environment they describe. A temporary output path
+and identify the revision and environment they describe. `grind save`, `grind contribute`,
+and `grind close` block newly introduced or modified binary/media files by default
+(pass `--allow-blobs` only when retention is justified) and warn on text files over
+256 KiB. Deletions, unchanged historical blobs, and archive moves remain permitted. A temporary output path
 is not a durable reference. Routine successful command output does not need copying
 into the state repository.
 
@@ -123,6 +126,20 @@ purpose or scope changes. Apply Choosing what to preserve before creating anothe
 artifact; agreement or a working sequence alone does not require a document. Keep
 technical decisions and execution detail out of `intent.md`. Reference snapshots
 remain unchanged; follow [Reference documents](artifacts.md#reference-documents) for corrections or successors.
+
+## Concurrent contributions
+
+When several workers or reviewers contribute to the same initiative at once, keep one
+checkpoint owner responsible for editing `ledger.md` and running `grind save`. Other
+workers record durable findings with `grind contribute [initiative] --title <title>
+[--body <text> | --body-file <path>] [--revision <sha>] [--pr <url>]`. Each
+contribution writes a standalone `type: Contribution` file under `updates/` and commits
+only that file, without touching `ledger.md` or pre-existing staged changes.
+
+`grind context` includes pending contributions under `updates/` separately from
+`ledger.md`. When the checkpoint owner reconciles them into `ledger.md`, remove only
+the specific `updates/*.md` files actually incorporated so any late arrival survives.
+Uncompacted contributions remaining during `grind save` are normal.
 
 ## Session-end protocol
 

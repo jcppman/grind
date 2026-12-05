@@ -1,5 +1,7 @@
 export * from './artifacts.ts';
+export * from './blobs.ts';
 export * from './checkouts.ts';
+export * from './contribute.ts';
 export * from './discovery.ts';
 export * from './errors.ts';
 export * from './commands.ts';

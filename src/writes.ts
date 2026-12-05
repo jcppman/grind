@@ -3,8 +3,9 @@ import path from 'node:path';
 import { stringify } from 'yaml';
 import { isInitiativeRoot } from './discovery.ts';
 import { readInitiative } from './artifacts.ts';
+import { checkChangedBlobs } from './blobs.ts';
 import type { CommandContext } from './commands.ts';
-import { GrindError } from './errors.ts';
+import { GrindError, type Diagnostic } from './errors.ts';
 import { editFrontmatter } from './frontmatter.ts';
 import { git } from './git.ts';
 import { pathsBelow, resolveWithin, toPosix } from './paths.ts';
@@ -106,7 +107,16 @@ export async function createCommand(context: CommandContext, name: string, scope
   });
 }
 
-export async function saveCommand(context: CommandContext, identifier: string | undefined, message: string) {
+export interface SaveOptions {
+  allowBlobs?: boolean;
+}
+
+export async function saveCommand(
+  context: CommandContext,
+  identifier: string | undefined,
+  message: string,
+  options: SaveOptions = {},
+): Promise<{ id: string; saved: boolean; commit: string | null; warnings: Diagnostic[] }> {
   if (!message.trim()) throw new GrindError('USAGE', 'save requires a nonempty --message');
   const { workspace } = context;
   return withStateLock(workspace, async () => {
@@ -121,17 +131,18 @@ export async function saveCommand(context: CommandContext, identifier: string | 
     const relative = toPosix(path.relative(root, initiative.dir));
     const pathspec = `:(literal)${relative}`;
     if (!(await checkedGit(root, 'status', '--porcelain', '--untracked-files=all', '--', pathspec))) {
-      return { id: initiative.id, saved: false, commit: null };
+      return { id: initiative.id, saved: false, commit: null, warnings: [] };
     }
+    const { warnings } = await checkChangedBlobs(root, initiative.dir, { allowBlobs: options.allowBlobs === true });
     await stampUpdatedAt(path.join(initiative.dir, 'ledger.md'));
     await checkedGit(root, 'add', '-A', '--', pathspec);
     const staged = await checkedGit(root, 'diff', '--cached', '--name-only', '-z');
-    if (!staged) return { id: initiative.id, saved: false, commit: null };
+    if (!staged) return { id: initiative.id, saved: false, commit: null, warnings };
     const result = await git(['commit', '-m', message], root);
     if (!result.ok) {
       throw new GrindError('COMMIT_FAILED', 'Checkpoint commit failed. Files and staged changes are preserved; inspect git status and resolve the index before retrying.', { stderr: result.stderr, status: await checkedGit(root, 'status', '--porcelain') });
     }
-    return { id: initiative.id, saved: true, commit: (await checkedGit(root, 'rev-parse', 'HEAD')).trim() };
+    return { id: initiative.id, saved: true, commit: (await checkedGit(root, 'rev-parse', 'HEAD')).trim(), warnings };
   });
 }
 
