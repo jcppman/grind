@@ -60,6 +60,12 @@ configured Codex, Claude and Antigravity CLI agents that sees the owning init's 
 applies a plan change only when every participant accepts the same revision; see
 [discussions](docs/discussions.md).
 
+`/grind:cold-read` uses such a discussion to refine a document, such as a PR
+description, design, plan, README, or release notes. Managed agents act as the
+document's audience and re-describe it from the text and the artifact it describes.
+The calling session revises the text until every reader accepts it. Publishing the
+result is a separate step.
+
 ## Dashboard
 
 Run `grind dashboard` and open the printed local URL to see initiatives, their
