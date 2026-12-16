@@ -66,18 +66,23 @@ document's audience and re-describe it from the text and the artifact it describ
 The calling session revises the text until every reader accepts it. Publishing the
 result is a separate step.
 
+## Desk, single-file inits, and memories
+
+Inits represent active items on your **Desk** (`desk`, `parked`, or `done`), not a rigid delivery oath.
+
+- **Single-file inits**: `grind create <name> --file [--scope <folder>] [--lane desk|parked] [--refs <csv>] [--memories <csv>] [--next <text>]` creates a lightweight `initiatives/<scope>/<name>.md` card alongside legacy folder inits.
+- **Lightweight moves**: `grind move <init> <desk|parked|done>` updates `grind.lane` and commits the init cleanly without heavy closure ceremony. Filter listings with `grind list --lane <desk|parked|done>`.
+- **Mixed memories (`memories/`)**: Lifecycle-free topic and decision notes under `memories/**/*.md`. Forward links (`grind.memories` on inits and `related` / Markdown links between memories) automatically compute symmetric memory links and bi-directional `memory <- init` backlinks. Use `grind memory list [scope]`, `grind memory search <query>`, and `grind memory show <id>`; `grind context <init>` auto-loads linked memories.
+
 ## Dashboard
 
-Run `grind dashboard` and open the printed local URL to see initiatives, their
-status, and repository checkouts. Initiatives follow their scope folders in
-collapsible groups. Choose VS Code or WebStorm in the Editor dropdown, then click
-Open in editor on an initiative to open its init folder. On macOS the editor must
-be installed; on other platforms its command-line launcher must be on PATH.
-Expand an initiative row for details and directory copy buttons.
-Search reveals matching initiatives inside collapsed groups; clearing it restores
-the previous group view. Status filters update the group counts. Refresh rereads
-local state and keeps expansion choices until the page is reloaded; Ctrl-C stops
-the server.
+Run `grind dashboard` and open the printed local URL for the local **Desk & Memory** view:
+
+- **Desk surface**: Shows only cards currently on your `Desk`. Drag a card by its `⋮⋮` handle onto the bottom `Park` / `Done` dock, click `+ New card` to create a single-file init, or click any card to inspect/edit `next_action`, jump to linked memories, switch checkouts, or open in VS Code / WebStorm.
+- **Parked & Done drawer**: Click `Parked & Done` in the header to open a non-modal docked table beside the Desk; drag any row onto the Desk or click `→ Desk`.
+- **Memories tab**: Scannable responsive table of all `memories/` notes with computed bi-directional init backlinks and connected memories.
+
+Refresh rereads local state; Ctrl-C stops the server.
 
 ## Development
 
@@ -105,11 +110,11 @@ contributions, init scope, stale checkpoints, and completed work. The skill chec
 delivery evidence and raises unresolved conflicts in intent or priorities with
 the user. Ask for an audit only when you want findings without record changes.
 
-Use `$grind:triage` in Codex or `/grind:triage` in Claude Code to bring up work
-without choosing an init first. The skill checks relevant open inits and actual
-implementation progress, including whether the addition requires revisiting work
-already completed. It proposes an existing or new init, needed record changes,
-and suitable roadmap placement, then waits for your confirmation before writing.
+Use `$grind:triage` in Codex or `/grind:triage` in Claude Code to bring up a bug,
+idea, or request without choosing its home first. The skill checks local Desk/Parked
+inits, `memories/`, and external issue trackers (GitHub Issues via `gh` and JIRA when
+configured), then proposes a two-axis placement (external ticket and/or local Desk,
+Parked, or Memory placement) and waits for your confirmation before writing anything.
 Confirming placement does not itself start implementation.
 
 Use `$grind:coordinate` in Codex or `/grind:coordinate` in Claude Code to add a

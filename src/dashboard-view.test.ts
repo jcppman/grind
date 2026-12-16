@@ -16,9 +16,15 @@ interface Group {
   initiatives: Entry[];
   count: number;
 }
-const { groupInitiatives, matchingInitiatives } = runInNewContext(dashboardTreeScript + ';({ groupInitiatives, matchingInitiatives })') as {
+const { groupInitiatives, matchingInitiatives, effectiveLane, collectScopes, filterInitiativesByLane, filterMemories } = runInNewContext(
+  dashboardTreeScript + ';({ groupInitiatives, matchingInitiatives, effectiveLane, collectScopes, filterInitiativesByLane, filterMemories })',
+) as {
   groupInitiatives: (entries: Entry[]) => Group;
   matchingInitiatives: (entries: Entry[], filter: string, query: string) => Entry[];
+  effectiveLane: (item: Partial<Entry> & { lane?: string | null }) => string;
+  collectScopes: (initiatives: Array<{ id: string; archived?: boolean; scope?: string }>, memories: Array<{ scope?: string }>) => string[];
+  filterInitiativesByLane: (initiatives: Array<Record<string, unknown>>, lane: string, scope: string, query: string) => Array<Record<string, unknown>>;
+  filterMemories: (memories: Array<Record<string, unknown>>, scope: string, query: string) => Array<Record<string, unknown>>;
 };
 const entry = (id: string, archived = false, status: string | null = 'open', task: string | null = null): Entry => ({ id, archived, status, task });
 
@@ -65,6 +71,29 @@ test('search and status filters produce only matching descendants and preserve u
   assert.equal(root.count, 1);
   assert.equal(root.groups.get('audio')?.groups.get('rytho')?.count, 1);
   assert.equal(groupInitiatives(matchingInitiatives(entries, 'all', 'missing')).groups.size, 0);
+});
+
+test('desk/parked/done lane helpers and memory filtering work cleanly', () => {
+  assert.equal(effectiveLane({ status: 'open' }), 'desk');
+  assert.equal(effectiveLane({ status: 'closed' }), 'done');
+  assert.equal(effectiveLane({ status: 'open', lane: 'parked' }), 'parked');
+  assert.equal(effectiveLane({ status: 'open', archived: true }), 'done');
+
+  const items = [
+    { id: 'rytho/cloud-sync', title: 'cloud-sync', scope: 'rytho', lane: 'desk', archived: false, updatedAt: '2026-12-13', refs: ['PR #372'], memories: ['rytho/cloud'] },
+    { id: 'givery/cst-2262', title: 'cst-2262', scope: 'givery', lane: 'parked', archived: false, updatedAt: '2026-12-11', refs: ['CST-2262'], memories: ['givery/tcm'] },
+    { id: 'rytho/old', title: 'old', scope: 'rytho', lane: 'done', archived: true, updatedAt: '2026-09-01', refs: [], memories: [] },
+  ];
+  const memories = [
+    { id: 'rytho/cloud', title: 'Cloud Sync', scope: 'rytho', summary: 'Pion transport', tags: ['sync'], connectedMemories: [], linkedInits: [{ id: 'rytho/cloud-sync', title: 'cloud-sync', lane: 'desk' }] },
+    { id: 'givery/tcm', title: 'TCM', scope: 'givery', summary: 'Courses', tags: [], connectedMemories: [], linkedInits: [] },
+  ];
+  assert.deepEqual([...collectScopes(items, memories)], ['all', 'givery', 'rytho']);
+  assert.equal(filterInitiativesByLane(items, 'desk', 'all', '').length, 1);
+  assert.equal(filterInitiativesByLane(items, 'parked', 'givery', '2262').length, 1);
+  assert.equal(filterInitiativesByLane(items, 'done', 'all', '').length, 1);
+  assert.equal(filterMemories(memories, 'rytho', 'pion').length, 1);
+  assert.equal(filterMemories(memories, 'all', 'cloud-sync').length, 1);
 });
 
 test('the served dashboard script parses', () => {

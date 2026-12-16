@@ -1,14 +1,15 @@
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { stringify } from 'yaml';
-import { isInitiativeRoot } from './discovery.ts';
+import { isInitiativeRoot, isSingleFileInitiative } from './discovery.ts';
 import { readInitiative } from './artifacts.ts';
 import { checkChangedBlobs } from './blobs.ts';
 import type { CommandContext } from './commands.ts';
 import { GrindError, type Diagnostic } from './errors.ts';
 import { editFrontmatter } from './frontmatter.ts';
 import { git } from './git.ts';
-import { pathsBelow, resolveWithin, toPosix } from './paths.ts';
+import { isLane, SINGLE_FILE_INIT_TYPE, type Lane } from './ledger.ts';
+import { isContainedRelativePath, pathsBelow, resolveWithin, toPosix } from './paths.ts';
 import { assertNoPendingOperation, atomicWriteFile, withLifecycleLocks } from './operations.ts';
 import { resolveInitiative } from './resolve.ts';
 import { findNestedWorkspaceConfig, type Workspace } from './workspace.ts';
@@ -33,10 +34,13 @@ export async function rejectSymlinks(base: string, target: string): Promise<void
   }
 }
 
-export async function validateForWrite(workspace: Workspace, dir: string): Promise<void> {
-  await rejectSymlinks(workspace.initiativesDir, dir);
-  await rejectNestedRepositories(dir);
-  const record = await readInitiative(dir, { workspace });
+export async function validateForWrite(workspace: Workspace, target: string): Promise<void> {
+  await rejectSymlinks(workspace.initiativesDir, target);
+  const info = await lstat(target);
+  if (info.isDirectory()) {
+    await rejectNestedRepositories(target);
+  }
+  const record = await readInitiative(target, { workspace });
   const invalid = record.diagnostics.filter((d) => d.severity === 'error' || d.code === 'LEGACY_RECORD' || d.code === 'TYPE_MISMATCH');
   if (invalid.length > 0 || !record.ledgerState?.state) {
     throw new GrindError('ARTIFACT_INVALID', 'Repair initiative artifacts before writing', { diagnostics: invalid });
@@ -133,8 +137,9 @@ export async function saveCommand(
     if (!(await checkedGit(root, 'status', '--porcelain', '--untracked-files=all', '--', pathspec))) {
       return { id: initiative.id, saved: false, commit: null, warnings: [] };
     }
+    const ledgerFile = initiative.shape === 'file' ? initiative.dir : path.join(initiative.dir, 'ledger.md');
     const { warnings } = await checkChangedBlobs(root, initiative.dir, { allowBlobs: options.allowBlobs === true });
-    await stampUpdatedAt(path.join(initiative.dir, 'ledger.md'));
+    await stampUpdatedAt(ledgerFile);
     await checkedGit(root, 'add', '-A', '--', pathspec);
     const staged = await checkedGit(root, 'diff', '--cached', '--name-only', '-z');
     if (!staged) return { id: initiative.id, saved: false, commit: null, warnings };
@@ -144,6 +149,189 @@ export async function saveCommand(
     }
     return { id: initiative.id, saved: true, commit: (await checkedGit(root, 'rev-parse', 'HEAD')).trim(), warnings };
   });
+}
+
+export interface CreateFileInitOptions {
+  scope?: string;
+  lane?: Lane;
+  refs?: string[];
+  memories?: string[];
+  nextAction?: string;
+  commit?: boolean;
+}
+
+/** Creates a lightweight single-file init (`initiatives/<scope>/<name>.md`). */
+export async function createSingleFileCommand(
+  context: CommandContext,
+  name: string,
+  options: CreateFileInitOptions = {},
+): Promise<{ id: string; file: string; lane: Lane; committed: boolean; commit: string | null }> {
+  const slug = name.trim().replace(/\.md$/, '');
+  if (!slug || slug === '.' || slug === '..' || /[/\\\x00-\x1f]/.test(slug) || slug === '_archive') {
+    throw new GrindError('USAGE', 'Initiative name must be a single nonempty path component other than _archive');
+  }
+  const lane: Lane = options.lane ?? 'desk';
+  if (!isLane(lane)) throw new GrindError('USAGE', 'Lane must be desk, parked, or done');
+  const { workspace } = context;
+
+  let prefix = '';
+  if (options.scope !== undefined && options.scope.trim() !== '') {
+    const normalizedScope = toPosix(options.scope.trim()).replace(/^\/+|\/+$/g, '');
+    if (!isContainedRelativePath(normalizedScope) || normalizedScope.split('/').includes('_archive')) {
+      throw new GrindError('PATH_ESCAPE', 'Scope must be a safe relative path without _archive or ".."');
+    }
+    prefix = normalizedScope;
+  }
+  const id = prefix ? `${prefix}/${slug}` : slug;
+  if (id.split('/').includes('_archive')) throw new GrindError('USAGE', '_archive is reserved');
+
+  return withStateLock(workspace, async () => {
+    const fileRelative = `${id}.md`;
+    const lexical = path.join(workspace.initiativesDir, fileRelative);
+    await rejectSymlinks(workspace.initiativesDir, lexical);
+    const file = await resolveWithin(workspace.initiativesDir, fileRelative);
+    const folderCollision = await resolveWithin(workspace.initiativesDir, id);
+    if (await isInitiativeRoot(folderCollision)) {
+      throw new GrindError('INITIATIVE_EXISTS', `A folder initiative already exists at ${folderCollision}`);
+    }
+    if (await isSingleFileInitiative(file)) {
+      throw new GrindError('INITIATIVE_EXISTS', `A single-file initiative already exists at ${file}`);
+    }
+    for (const ancestor of pathsBelow(workspace.initiativesDir, path.dirname(file))) {
+      if (await isInitiativeRoot(ancestor)) {
+        throw new GrindError('INITIATIVE_EXISTS', `Cannot nest an initiative beneath ${ancestor}`);
+      }
+    }
+    await mkdir(path.dirname(file), { recursive: true });
+    const refs = (options.refs ?? []).map((r) => r.trim()).filter(Boolean);
+    const memories = (options.memories ?? []).map((m) => m.trim()).filter(Boolean);
+    const nextAction = options.nextAction?.trim() || null;
+    const frontmatter: Record<string, unknown> = {
+      type: SINGLE_FILE_INIT_TYPE,
+      grind: {
+        root: true,
+        lane,
+        updated_at: currentTimestamp(),
+        ...(refs.length > 0 ? { refs } : {}),
+        ...(memories.length > 0 ? { memories } : {}),
+        ...(nextAction !== null ? { next_action: nextAction } : {}),
+      },
+    };
+    const content = `---\n${stringify(frontmatter)}---\n\n# ${slug}\n\n`;
+    await writeFile(file, content, { flag: 'wx' });
+    await validateForWrite(workspace, file);
+
+    let committed = false;
+    let commit: string | null = null;
+    if (options.commit === true) {
+      const res = await commitScopedPath(workspace, file, `Create ${id} (${lane})`);
+      committed = res.committed;
+      commit = res.commit;
+    }
+    return { id, file, lane, committed, commit };
+  });
+}
+
+/** Moves an initiative between `desk`, `parked`, and `done` without enforcing heavy delivery closure rules. */
+export async function moveLaneCommand(
+  context: CommandContext,
+  identifier: string | undefined,
+  lane: Lane,
+  options: { commit?: boolean } = {},
+): Promise<{ id: string; lane: Lane; committed: boolean; commit: string | null; warning: string | null }> {
+  if (!isLane(lane)) throw new GrindError('USAGE', 'Lane must be desk, parked, or done');
+  const { workspace } = context;
+  return withStateLock(workspace, async () => {
+    const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
+    if (initiative.archived) throw new GrindError('UNSUPPORTED_OPERATION', 'Archived initiatives are read-only');
+    const targetFile = initiative.shape === 'file' ? initiative.dir : path.join(initiative.dir, 'ledger.md');
+    await rejectSymlinks(workspace.initiativesDir, targetFile);
+    const raw = await readFile(targetFile, 'utf8');
+    let updated: string;
+    try {
+      updated = editFrontmatter(raw, (document) => {
+        document.setIn(['grind', 'lane'], lane);
+        document.setIn(['grind', 'updated_at'], currentTimestamp());
+      });
+    } catch (error) {
+      throw new GrindError('ARTIFACT_INVALID', (error as Error).message);
+    }
+    await atomicWriteFile(targetFile, updated);
+    try {
+      await validateForWrite(workspace, initiative.dir);
+    } catch (error) {
+      await atomicWriteFile(targetFile, raw);
+      throw error;
+    }
+    if (options.commit === false) {
+      return { id: initiative.id, lane, committed: false, commit: null, warning: null };
+    }
+    const res = await commitScopedPath(workspace, targetFile, `Move ${initiative.id} to ${lane}`);
+    return { id: initiative.id, lane, ...res };
+  });
+}
+
+/** Updates lightweight working fields (such as `next_action`) on an initiative. */
+export async function updateInitCommand(
+  context: CommandContext,
+  identifier: string,
+  patch: { nextAction?: string },
+  options: { commit?: boolean } = {},
+): Promise<{ id: string; committed: boolean; commit: string | null; warning: string | null }> {
+  const { workspace } = context;
+  return withStateLock(workspace, async () => {
+    const { initiative } = await resolveInitiative({ ...context, identifier });
+    if (initiative.archived) throw new GrindError('UNSUPPORTED_OPERATION', 'Archived initiatives are read-only');
+    const targetFile = initiative.shape === 'file' ? initiative.dir : path.join(initiative.dir, 'ledger.md');
+    await rejectSymlinks(workspace.initiativesDir, targetFile);
+    const raw = await readFile(targetFile, 'utf8');
+    let updated: string;
+    try {
+      updated = editFrontmatter(raw, (document) => {
+        if (patch.nextAction !== undefined) {
+          const trimmed = patch.nextAction.trim();
+          if (trimmed) document.setIn(['grind', 'next_action'], trimmed);
+          else if (initiative.shape === 'file') document.deleteIn(['grind', 'next_action']);
+        }
+        document.setIn(['grind', 'updated_at'], currentTimestamp());
+      });
+    } catch (error) {
+      throw new GrindError('ARTIFACT_INVALID', (error as Error).message);
+    }
+    await atomicWriteFile(targetFile, updated);
+    try {
+      await validateForWrite(workspace, initiative.dir);
+    } catch (error) {
+      await atomicWriteFile(targetFile, raw);
+      throw error;
+    }
+    if (options.commit === false) {
+      return { id: initiative.id, committed: false, commit: null, warning: null };
+    }
+    const res = await commitScopedPath(workspace, targetFile, `Update ${initiative.id}`);
+    return { id: initiative.id, ...res };
+  });
+}
+
+async function commitScopedPath(
+  workspace: Workspace,
+  filePath: string,
+  message: string,
+): Promise<{ committed: boolean; commit: string | null; warning: string | null }> {
+  const root = workspace.stateGitRoot;
+  if ((await checkedGit(root, 'diff', '--cached', '--name-only', '-z')).length > 0) {
+    return { committed: false, commit: null, warning: 'Saved on disk; skipped Git commit because state repository has unrelated staged changes.' };
+  }
+  const relative = toPosix(path.relative(root, filePath));
+  const pathspec = `:(literal)${relative}`;
+  await checkedGit(root, 'add', '-A', '--', pathspec);
+  const staged = await checkedGit(root, 'diff', '--cached', '--name-only', '-z');
+  if (!staged) return { committed: false, commit: null, warning: null };
+  const result = await git(['commit', '-m', message], root);
+  if (!result.ok) {
+    return { committed: false, commit: null, warning: result.stderr.trim() || 'Git commit failed; change saved on disk.' };
+  }
+  return { committed: true, commit: (await checkedGit(root, 'rev-parse', 'HEAD')).trim(), warning: null };
 }
 
 /** The current time in the ledger's timestamp format. */

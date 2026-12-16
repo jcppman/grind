@@ -1,10 +1,11 @@
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { InitiativeShape } from './discovery.ts';
 import { readRoadmaps, resolveRoadmap, type RoadmapCatalog, type RoadmapDocument } from './roadmaps.ts';
 import { navigation } from './context-markdown.ts';
 import { diagnostic, type Diagnostic } from './errors.ts';
 import { getString, isRecord, parseFrontmatter, type Frontmatter } from './frontmatter.ts';
-import { LEDGER_TYPE, validateLedger, type LedgerValidation } from './ledger.ts';
+import { LEDGER_TYPE, parseOptionalStringList, SINGLE_FILE_INIT_TYPE, validateLedger, validateSingleFileInit, type LedgerValidation } from './ledger.ts';
 import { pathExists, toPosix } from './paths.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -25,6 +26,7 @@ export interface ArtifactDocument {
 
 export interface InitiativeRecord {
   dir: string;
+  shape: InitiativeShape;
   documents: ArtifactDocument[];
   index: ArtifactDocument | null;
   intent: ArtifactDocument | null;
@@ -41,12 +43,16 @@ export interface ReadInitiativeOptions {
   roadmapCatalog?: RoadmapCatalog;
 }
 
-/** Reads every Markdown artifact of an initiative without modifying anything. */
+/** Reads every Markdown artifact of an initiative (folder or single-file) without modifying anything. */
 export async function readInitiative(
   dir: string,
   options: ReadInitiativeOptions = {},
 ): Promise<InitiativeRecord> {
   const diagnostics: Diagnostic[] = [];
+  const targetInfo = await lstat(dir);
+  if (targetInfo.isFile()) {
+    return readSingleFileInitiative(dir, options, diagnostics);
+  }
   const files = await collectMarkdown(dir, diagnostics);
   const documents: ArtifactDocument[] = [];
   for (const file of files) {
@@ -61,11 +67,24 @@ export async function readInitiative(
   }
   const byRelative = (relative: string): ArtifactDocument | null =>
     documents.find((d) => d.relativePath === relative) ?? null;
+  const intent = byRelative('intent.md');
   const ledger = byRelative('ledger.md');
   const ledgerState = ledger
     ? validateLedger(ledger.frontmatter, ledger.path)
     : null;
   if (ledgerState) diagnostics.push(...ledgerState.diagnostics);
+  if (ledgerState?.state && intent?.frontmatter.data) {
+    const intentGrind = intent.frontmatter.data['grind'];
+    if (isRecord(intentGrind)) {
+      const fail = (code: string, message: string): void => {
+        diagnostics.push(diagnostic('error', code, message, intent.path));
+      };
+      const intentRefs = parseOptionalStringList(intentGrind['refs'], 'grind.refs', fail);
+      const intentMemories = parseOptionalStringList(intentGrind['memories'], 'grind.memories', fail);
+      ledgerState.state.refs = [...new Set([...ledgerState.state.refs, ...intentRefs])];
+      ledgerState.state.memories = [...new Set([...ledgerState.state.memories, ...intentMemories])];
+    }
+  }
   for (const doc of documents) {
     if (doc.role === 'index') diagnostics.push(...(await checkIndexLinks(doc)));
   }
@@ -82,12 +101,61 @@ export async function readInitiative(
   }
   return {
     dir,
+    shape: 'folder',
     roadmap,
     roadmaps,
     documents,
     index: byRelative('index.md'),
-    intent: byRelative('intent.md'),
+    intent,
     ledger,
+    ledgerState,
+    diagnostics,
+  };
+}
+
+async function readSingleFileInitiative(
+  file: string,
+  options: ReadInitiativeOptions,
+  diagnostics: Diagnostic[],
+): Promise<InitiativeRecord> {
+  const frontmatter = parseFrontmatter(await readFile(file, 'utf8'));
+  const type = frontmatter.data ? getString(frontmatter.data, 'type') : null;
+  if (frontmatter.error !== undefined) {
+    diagnostics.push(diagnostic('error', 'FRONTMATTER_INVALID', frontmatter.error, file));
+  } else if (type !== SINGLE_FILE_INIT_TYPE) {
+    diagnostics.push(diagnostic('warning', 'TYPE_MISMATCH', `Expected type "${SINGLE_FILE_INIT_TYPE}" but found "${type ?? 'missing'}"`, file));
+  }
+  const grind = frontmatter.data?.['grind'];
+  const root = isRecord(grind) ? grind['root'] : undefined;
+  if (root !== true) {
+    diagnostics.push(diagnostic('error', 'ROOT_REQUIRED', 'Single-file init must declare grind.root: true', file));
+  }
+  const doc: ArtifactDocument = {
+    path: file,
+    relativePath: path.basename(file),
+    role: 'intent',
+    type,
+    frontmatter,
+  };
+  const ledgerState = validateSingleFileInit(frontmatter, file);
+  diagnostics.push(...ledgerState.diagnostics);
+  const catalog = options.roadmapCatalog ?? (options.workspace ? await readRoadmaps(options.workspace.stateDir) : null);
+  const roadmaps: RoadmapDocument[] = [];
+  let roadmap: RoadmapDocument | null = null;
+  if (catalog) {
+    const resolved = resolveRoadmap(frontmatter, file, catalog, diagnostics);
+    roadmap = resolved;
+    if (resolved) roadmaps.push(resolved);
+  }
+  return {
+    dir: file,
+    shape: 'file',
+    roadmap,
+    roadmaps,
+    documents: [doc],
+    index: null,
+    intent: doc,
+    ledger: doc,
     ledgerState,
     diagnostics,
   };

@@ -124,7 +124,7 @@ test('relocated dashboard starts, serves its assets and data, and stops on SIGTE
       }
     });
   });
-  assert.match(await (await fetch(url)).text(), /Grind — Initiatives/);
+  assert.match(await (await fetch(url)).text(), /Grind — Desk &amp; Memory/);
   assert.match(await (await fetch(url + 'app.js')).text(), /clipboard.writeText/);
   assert.equal((await (await fetch(url + 'api')).json()).initiatives[0].id, 'dashboard');
   child.kill('SIGTERM');

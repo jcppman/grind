@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { readInitiative } from './artifacts.ts';
 import { repositoryCheckout, type RepositoryCheckout } from './checkouts.ts';
-import { isInitiativeRoot, isArchivedId, listInitiatives, type InitiativeEntry } from './discovery.ts';
+import { isInitiativeRoot, isArchivedId, isSingleFileInitiative, listInitiatives, type InitiativeEntry } from './discovery.ts';
 import { GrindError, type Diagnostic } from './errors.ts';
 import { gitToplevel } from './git.ts';
 import { isContainedRelativePath, normalizeRepositoryPath, resolveWithin, toPosix } from './paths.ts';
@@ -70,32 +70,47 @@ export async function resolveIdentifier(
   workspace: Workspace,
   identifier: string,
 ): Promise<InitiativeEntry> {
-  const normalized = toPosix(identifier).replace(/\/+$/, '');
+  const normalized = toPosix(identifier).replace(/\/+$/, '').replace(/\.md$/, '');
   if (!isContainedRelativePath(normalized)) {
     throw new GrindError('PATH_ESCAPE', `Initiative "${identifier}" must be a path relative to initiatives/`, {
       identifier,
     });
   }
-  const dir = await resolveWithin(workspace.initiativesDir, normalized);
   const initiativesDir = await realpath(workspace.initiativesDir);
-  const lexical = path.join(initiativesDir, ...normalized.split('/'));
-  if (dir !== lexical) {
+  const dir = await resolveWithin(workspace.initiativesDir, normalized);
+  const lexicalDir = path.join(initiativesDir, ...normalized.split('/'));
+  if (dir !== lexicalDir) {
     throw new GrindError('PATH_ESCAPE', `Initiative "${identifier}" passes through a symbolic link; links are not allowed beneath initiatives/`, {
       identifier,
       resolved: dir,
     });
   }
-  if (!(await isInitiativeRoot(dir))) {
-    throw new GrindError('INITIATIVE_NOT_FOUND', `No initiative at initiatives/${normalized} (intent.md must declare grind.root: true)`, {
+  const fileTarget = `${normalized}.md`;
+  const file = await resolveWithin(workspace.initiativesDir, fileTarget);
+  const lexicalFile = path.join(initiativesDir, ...fileTarget.split('/'));
+  if (file !== lexicalFile) {
+    throw new GrindError('PATH_ESCAPE', `Initiative "${identifier}" passes through a symbolic link; links are not allowed beneath initiatives/`, {
+      identifier,
+      resolved: file,
+    });
+  }
+  const hasFolder = await isInitiativeRoot(dir);
+  const hasFile = await isSingleFileInitiative(file);
+  if (hasFolder && hasFile) {
+    throw new GrindError('ARTIFACT_INVALID', `Initiative "${normalized}" exists as both a folder and a single file`);
+  }
+  if (!hasFolder && !hasFile) {
+    throw new GrindError('INITIATIVE_NOT_FOUND', `No initiative at initiatives/${normalized} (intent.md or ${normalized}.md must declare grind.root: true)`, {
       identifier: normalized,
     });
   }
-  let ancestor = path.dirname(dir);
+  const target = hasFolder ? dir : file;
+  let ancestor = path.dirname(target);
   while (ancestor !== initiativesDir) {
     if (await isInitiativeRoot(ancestor)) throw new GrindError('ARTIFACT_INVALID', `Initiative ${normalized} is nested beneath ${ancestor}`);
     ancestor = path.dirname(ancestor);
   }
-  return { id: normalized, dir, archived: isArchivedId(normalized) };
+  return { id: normalized, dir: target, shape: hasFolder ? 'folder' : 'file', archived: isArchivedId(normalized) };
 }
 
 /** The initiative whose folder contains `cwd`, or null. */

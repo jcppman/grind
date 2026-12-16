@@ -8,6 +8,7 @@ import { parseFrontmatter } from './frontmatter.ts';
 import { checkoutKind, repositoryCheckout } from './checkouts.ts';
 import { git } from './git.ts';
 import { inspectInitiative } from './inspect.ts';
+import { readMemories, type MemoryEntry } from './memories.ts';
 import { readNotes } from './notes.ts';
 import { initiativeReviewReferences, type ReviewReference } from './review-store.ts';
 import { pendingOperationSummaries } from './operations.ts';
@@ -120,18 +121,34 @@ export async function contextCommand(context: CommandContext, identifier?: strin
       seen.add(`${doc.path}#`);
       return source(doc) as ContextSource;
     });
+  const linkedMemoryIds = inspection.state?.memories ?? [];
+  const memories: MemoryEntry[] = [];
+  if (linkedMemoryIds.length > 0) {
+    const catalog = await readMemories(context.workspace);
+    const byId = new Map(catalog.memories.map((m) => [m.id, m]));
+    for (const memId of linkedMemoryIds) {
+      const found = byId.get(memId);
+      if (found) memories.push(found);
+      else diagnostics.push(diagnostic('warning', 'MEMORY_NOT_FOUND', `Linked memory "${memId}" does not exist under memories/`, record.dir));
+    }
+  }
+  const hasRequiredSources = record.shape === 'file'
+    ? Boolean(intent && inspection.state)
+    : Boolean(intent && ledger && record.index && inspection.state);
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     workspace: context.workspace.root,
     id: inspection.id,
     dir: inspection.dir,
+    shape: inspection.shape,
     archived: inspection.archived,
     resolution: { source: resolution.source },
     state: inspection.state,
-    complete: Boolean(intent && ledger && record.index && inspection.state) && !hasErrors(diagnostics),
+    complete: hasRequiredSources && !hasErrors(diagnostics),
     roadmap: inspection.roadmap,
     roadmaps: record.roadmaps,
+    memories,
     intent, constraints, ledger, contributions, repositories, notes, reviews, invokingCheckout, pendingOperations,
     diagnostics, navigation: links, entryRules: ENTRY_RULES,
   };
@@ -144,13 +161,22 @@ function renderSource(doc: ContextSource | null): string {
   return `Source: ${doc.path}${doc.fragment === null ? '' : `#${doc.fragment}`}\nMetadata: ${JSON.stringify(doc.metadata)}\n\n${doc.body}`;
 }
 
+function renderMemoryContext(mem: MemoryEntry): string {
+  const siblings = mem.linkedInits.map((i) => `[${i.lane}] ${i.id}`).join(', ');
+  const related = mem.connectedMemories.join(', ');
+  return `Memory: ${mem.id} (${mem.path})\nTitle: ${mem.title}\nLinked inits: ${siblings || '(none)'}\nConnected memories: ${related || '(none)'}\n\n${mem.body.trim()}`;
+}
+
 export function formatContext(result: ContextResult): string {
   return [
     `# Init context: ${result.id}`,
-    `Folder: ${result.dir}\nWorkspace: ${result.workspace}\nStatus: ${result.state?.status ?? 'malformed'}${result.archived ? ' (archived)' : ''}\nResolved via: ${result.resolution.source}\nCaptured: ${result.generatedAt}\nComplete: ${result.complete ? 'yes' : 'NO — resolve diagnostics before substantive work'}`,
+    `Location: ${result.dir}\nWorkspace: ${result.workspace}\nStatus: ${result.state?.status ?? 'malformed'} (lane: ${result.state?.lane ?? 'unknown'})${result.archived ? ' (archived)' : ''}\nResolved via: ${result.resolution.source}\nCaptured: ${result.generatedAt}\nComplete: ${result.complete ? 'yes' : 'NO — resolve diagnostics before substantive work'}`,
     '## Purpose and constraints', renderSource(result.intent), ...result.constraints.map(renderSource),
+    ...(result.memories.length > 0
+      ? [`## Linked memories (${result.memories.length})`, ...result.memories.map(renderMemoryContext)]
+      : []),
     '## Roadmaps (planning context)', ...result.roadmaps.map(doc => renderSource({ ...doc, fragment: null })),
-    '## Current checkpoint', renderSource(result.ledger),
+    ...(result.shape === 'file' ? [] : ['## Current checkpoint', renderSource(result.ledger)]),
     ...(result.contributions.length > 0
       ? [`## Pending contributions (${result.contributions.length})`, ...result.contributions.map(renderSource)]
       : []),

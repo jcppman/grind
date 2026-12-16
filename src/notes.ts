@@ -40,7 +40,7 @@ function notesPath(dir: string): string {
 
 async function readRaw(dir: string): Promise<string | null> {
   return readFile(notesPath(dir), 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
     throw error;
   });
 }

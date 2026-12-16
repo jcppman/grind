@@ -1,11 +1,11 @@
 import { readRoadmaps, type RoadmapDocument } from './roadmaps.ts';
 import { readInitiative } from './artifacts.ts';
-import { listInitiatives } from './discovery.ts';
+import { listInitiatives, type InitiativeShape } from './discovery.ts';
 import { GrindError, type Diagnostic } from './errors.ts';
 import { realpath } from 'node:fs/promises';
 import { gitToplevel } from './git.ts';
 import { inspectInitiative, type InitiativeInspection } from './inspect.ts';
-import type { LedgerState } from './ledger.ts';
+import type { Lane, LedgerState } from './ledger.ts';
 import { resolveFromFolder, resolveInitiative, type Resolution } from './resolve.ts';
 import type { Workspace } from './workspace.ts';
 import { pendingOperationSummaries, type PendingOperationSummary } from './operations.ts';
@@ -22,7 +22,11 @@ export interface ListEntry {
   roadmap: Pick<RoadmapDocument, 'id' | 'path'> | null;
   id: string;
   dir: string;
+  shape: InitiativeShape;
   status: LedgerState['status'] | null;
+  lane: Lane | null;
+  refs: string[];
+  memories: string[];
   updated_at: string | null;
   phase: string | null;
   current_task: string | null;
@@ -39,7 +43,8 @@ export interface ListResult {
 export interface ListOptions {
   scope?: string;
   status?: LedgerState['status'];
-  /** Case-insensitive text matched against the id, roadmap, and recorded resume fields. */
+  lane?: Lane;
+  /** Case-insensitive text matched against the id, roadmap, refs, memories, and recorded resume fields. */
   filter?: string;
 }
 
@@ -56,11 +61,16 @@ export async function listCommand(context: CommandContext, options: ListOptions 
     const record = await readInitiative(entry.dir, { workspace: context.workspace, roadmapCatalog });
     const state = record.ledgerState?.state ?? null;
     if (options.status !== undefined && state?.status !== options.status) continue;
+    if (options.lane !== undefined && state?.lane !== options.lane) continue;
     const item: ListEntry = {
       roadmap: record.roadmap ? { id: record.roadmap.id, path: record.roadmap.path } : null,
       id: entry.id,
       dir: entry.dir,
+      shape: entry.shape,
       status: state?.status ?? null,
+      lane: state?.lane ?? null,
+      refs: state?.refs ?? [],
+      memories: state?.memories ?? [],
       updated_at: state?.updated_at ?? null,
       phase: state?.phase ?? null,
       current_task: state?.current_task ?? null,
@@ -75,9 +85,17 @@ export async function listCommand(context: CommandContext, options: ListOptions 
 }
 
 function matchesListFilter(item: ListEntry, filter: string): boolean {
-  return [item.id, item.roadmap?.id, item.phase, item.current_task, item.next_action, item.result].some(
-    (value) => value?.toLowerCase().includes(filter),
-  );
+  return [
+    item.id,
+    item.roadmap?.id,
+    item.lane,
+    item.phase,
+    item.current_task,
+    item.next_action,
+    item.result,
+    ...item.refs,
+    ...item.memories,
+  ].some((value) => value?.toLowerCase().includes(filter));
 }
 
 function normalizeListScope(scope: string): string {

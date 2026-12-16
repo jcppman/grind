@@ -7,9 +7,12 @@ import { listInitiatives } from './discovery.ts';
 import { GrindError } from './errors.ts';
 import { formatSwitch } from './format.ts';
 import { inspectInitiative } from './inspect.ts';
+import { isLane, type Lane } from './ledger.ts';
+import { readMemories } from './memories.ts';
 import { tracksPath } from './resolve.ts';
 import type { Workspace } from './workspace.ts';
 import { switchCommand } from './worktree.ts';
+import { createSingleFileCommand, moveLaneCommand, updateInitCommand } from './writes.ts';
 import { dashboardHtml, dashboardScript } from './dashboard-view.ts';
 
 export function directoryCommand(directory: string, platform: NodeJS.Platform = process.platform): string {
@@ -19,19 +22,48 @@ export function directoryCommand(directory: string, platform: NodeJS.Platform = 
   return `cd '${directory.replaceAll("'", "'\\''")}'`;
 }
 
+function scopeFromId(id: string, archived: boolean): string {
+  const clean = archived && id.startsWith('_archive/') ? id.slice('_archive/'.length) : id;
+  return clean.includes('/') ? clean.split('/')[0]! : 'workspace';
+}
+
 export async function dashboardData(workspace: Workspace) {
   const listing = await listInitiatives(workspace.initiativesDir);
   const initiatives = [];
+  const initMemoryRows: Array<{ id: string; lane: Lane; status: 'open' | 'closed' | null; updatedAt: string | null; memories: string[] }> = [];
+
   for (const entry of listing.entries) {
+    const openDir = entry.shape === 'file' ? path.dirname(entry.dir) : entry.dir;
+    const title = entry.id.split('/').pop() ?? entry.id;
+    const scope = scopeFromId(entry.id, entry.archived);
     try {
       const inspection = await inspectInitiative(workspace, entry);
+      const lane = inspection.state?.lane ?? (entry.archived ? 'done' : null);
+      const refs = inspection.state?.refs ?? [];
+      const memories = inspection.state?.memories ?? [];
+      if (!entry.archived && inspection.state && memories.length > 0) {
+        initMemoryRows.push({
+          id: entry.id,
+          lane: inspection.state.lane,
+          status: inspection.state.status,
+          updatedAt: inspection.state.updated_at,
+          memories,
+        });
+      }
       initiatives.push({
         id: entry.id,
+        title,
+        scope,
+        shape: entry.shape,
         directory: entry.dir,
-        command: directoryCommand(entry.dir),
+        command: directoryCommand(openDir),
         archived: entry.archived,
         roadmap: inspection.roadmap,
         status: inspection.state?.status ?? null,
+        lane,
+        refs,
+        memories,
+        updatedAt: inspection.state?.updated_at ?? null,
         task: inspection.state?.current_task ?? null,
         next: inspection.state?.next_action ?? null,
         result: inspection.state?.result ?? null,
@@ -41,6 +73,7 @@ export async function dashboardData(workspace: Workspace) {
           directory: observed.path ?? observed.canonical,
           command: observed.path === null ? null : directoryCommand(observed.path),
           branch: recorded.branch,
+          pullRequest: recorded.pull_request,
           location: observed.kind,
           changes: observed.changedFiles.length,
           available: observed.repository,
@@ -48,34 +81,57 @@ export async function dashboardData(workspace: Workspace) {
       });
     } catch (error) {
       initiatives.push({
-        id: entry.id, directory: entry.dir, command: directoryCommand(entry.dir), archived: entry.archived,
-        status: null, task: null, next: null, result: null, roadmap: null, repositories: [],
+        id: entry.id,
+        title,
+        scope,
+        shape: entry.shape,
+        directory: entry.dir,
+        command: directoryCommand(openDir),
+        archived: entry.archived,
+        status: null,
+        lane: entry.archived ? 'done' : null,
+        refs: [],
+        memories: [],
+        updatedAt: null,
+        task: null,
+        next: null,
+        result: null,
+        roadmap: null,
+        repositories: [],
         diagnostics: [{ severity: 'error', code: 'INSPECTION_FAILED', message: (error as Error).message }],
       });
     }
   }
-  return { workspace: workspace.root, refreshedAt: new Date().toISOString(), initiatives, diagnostics: listing.diagnostics };
+
+  const memoryCatalog = await readMemories(workspace, initMemoryRows);
+  return {
+    workspace: workspace.root,
+    refreshedAt: new Date().toISOString(),
+    initiatives,
+    memories: memoryCatalog.memories,
+    diagnostics: [...listing.diagnostics, ...memoryCatalog.diagnostics],
+  };
 }
 
 type Editor = 'vscode' | 'webstorm';
-type OpenEditor = (editor: Editor, directory: string) => Promise<void>;
+type OpenEditor = (editor: Editor, target: string) => Promise<void>;
 
 const exec = promisify(execFile);
-const openEditor: OpenEditor = async (editor, directory) => {
+const openEditor: OpenEditor = async (editor, target) => {
   try {
     if (process.platform === 'darwin') {
-      await exec('/usr/bin/open', ['-a', editor === 'vscode' ? 'Visual Studio Code' : 'WebStorm', directory]);
+      await exec('/usr/bin/open', ['-a', editor === 'vscode' ? 'Visual Studio Code' : 'WebStorm', target]);
     } else if (process.platform === 'win32') {
       // Both launchers are .cmd scripts, which only cmd.exe can run. Inside
       // quotes cmd still expands %VAR%, so refuse paths it cannot pass intact.
-      if (/["%]/.test(directory)) throw new Error('unquotable path');
+      if (/["%]/.test(target)) throw new Error('unquotable path');
       const launcher = editor === 'vscode' ? 'code' : 'webstorm';
-      await exec(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${launcher} "${directory}""`], {
+      await exec(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${launcher} "${target}""`], {
         timeout: 10000,
         windowsVerbatimArguments: true,
       });
     } else {
-      await exec(editor === 'vscode' ? 'code' : 'webstorm', [directory], { timeout: 10000 });
+      await exec(editor === 'vscode' ? 'code' : 'webstorm', [target], { timeout: 10000 });
     }
   } catch {
     throw new Error(`Could not open ${editor === 'vscode' ? 'VS Code' : 'WebStorm'}. Check that the editor is installed${process.platform === 'darwin' ? '.' : ' and its command-line launcher is on PATH.'}`);
@@ -123,9 +179,82 @@ async function switchFromDashboard(workspace: Workspace, input: Record<string, u
   }
 }
 
+async function moveFromDashboard(workspace: Workspace, input: Record<string, unknown> | null) {
+  if (!input || typeof input['id'] !== 'string' || !isLane(input['lane'])) {
+    return { status: 400, body: { error: 'Provide a valid init id and lane (desk, parked, or done).' } };
+  }
+  try {
+    const result = await moveLaneCommand({ workspace, cwd: workspace.root }, input['id'], input['lane']);
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof GrindError) {
+      const status = error.code === 'INITIATIVE_NOT_FOUND' ? 404 : error.code === 'USAGE' || error.code === 'PATH_ESCAPE' ? 400 : 409;
+      return { status, body: { error: error.message, code: error.code } };
+    }
+    throw error;
+  }
+}
+
+async function createFromDashboard(workspace: Workspace, input: Record<string, unknown> | null) {
+  if (!input || typeof input['name'] !== 'string' || !input['name'].trim()) {
+    return { status: 400, body: { error: 'Provide a nonempty card name.' } };
+  }
+  const lane = input['lane'] ?? 'desk';
+  if (!isLane(lane)) {
+    return { status: 400, body: { error: 'Lane must be desk, parked, or done.' } };
+  }
+  const scope = typeof input['scope'] === 'string' ? input['scope'] : undefined;
+  const refs = Array.isArray(input['refs']) && input['refs'].every((r) => typeof r === 'string') ? input['refs'] as string[] : undefined;
+  const memories = Array.isArray(input['memories']) && input['memories'].every((m) => typeof m === 'string') ? input['memories'] as string[] : undefined;
+  const nextAction = typeof input['nextAction'] === 'string' ? input['nextAction'] : undefined;
+  try {
+    const result = await createSingleFileCommand(
+      { workspace, cwd: workspace.root },
+      input['name'].trim(),
+      {
+        ...(scope !== undefined ? { scope } : {}),
+        lane,
+        ...(refs !== undefined ? { refs } : {}),
+        ...(memories !== undefined ? { memories } : {}),
+        ...(nextAction !== undefined ? { nextAction } : {}),
+        commit: true,
+      },
+    );
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof GrindError) {
+      const status = error.code === 'INITIATIVE_EXISTS' ? 409 : 400;
+      return { status, body: { error: error.message, code: error.code } };
+    }
+    throw error;
+  }
+}
+
+async function updateFromDashboard(workspace: Workspace, input: Record<string, unknown> | null) {
+  if (!input || typeof input['id'] !== 'string' || typeof input['nextAction'] !== 'string') {
+    return { status: 400, body: { error: 'Provide a valid init id and nextAction string.' } };
+  }
+  try {
+    const result = await updateInitCommand(
+      { workspace, cwd: workspace.root },
+      input['id'],
+      { nextAction: input['nextAction'] },
+      { commit: true },
+    );
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof GrindError) {
+      const status = error.code === 'INITIATIVE_NOT_FOUND' ? 404 : error.code === 'USAGE' || error.code === 'PATH_ESCAPE' ? 400 : 409;
+      return { status, body: { error: error.message, code: error.code } };
+    }
+    throw error;
+  }
+}
+
 export async function serveDashboard(workspace: Workspace, launch: OpenEditor = openEditor, switcher: Switcher = switchCommand) {
   const prefix = `/${randomBytes(24).toString('hex')}/`;
   const nonce = randomBytes(18).toString('base64');
+  const postRoutes = new Set([`${prefix}open`, `${prefix}switch`, `${prefix}move`, `${prefix}create`, `${prefix}update`]);
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -136,7 +265,7 @@ export async function serveDashboard(workspace: Workspace, launch: OpenEditor = 
       response.writeHead(403).end('Forbidden');
       return;
     }
-    if (request.method === 'POST' && (request.url === `${prefix}open` || request.url === `${prefix}switch`)) {
+    if (request.method === 'POST' && request.url && postRoutes.has(request.url)) {
       if (request.headers.origin !== `http://127.0.0.1:${address.port}` || request.headers['content-type'] !== 'application/json') {
         response.writeHead(403).end('Forbidden');
         return;
@@ -155,14 +284,40 @@ export async function serveDashboard(workspace: Workspace, launch: OpenEditor = 
           response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
           return;
         }
-        if (!input || typeof input['id'] !== 'string' || !['vscode', 'webstorm'].includes(input['editor'] as string) || (input['target'] !== undefined && !['init', 'roadmap'].includes(input['target'] as string))) {
-          response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Choose a valid init and editor.' }));
+        if (request.url === `${prefix}move`) {
+          const result = await moveFromDashboard(workspace, input);
+          response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
+          return;
+        }
+        if (request.url === `${prefix}create`) {
+          const result = await createFromDashboard(workspace, input);
+          response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
+          return;
+        }
+        if (request.url === `${prefix}update`) {
+          const result = await updateFromDashboard(workspace, input);
+          response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
+          return;
+        }
+        if (!input || typeof input['id'] !== 'string' || !['vscode', 'webstorm'].includes(input['editor'] as string) || (input['target'] !== undefined && !['init', 'roadmap', 'memory'].includes(input['target'] as string))) {
+          response.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Choose a valid target and editor.' }));
+          return;
+        }
+        if (input['target'] === 'memory') {
+          const catalog = await readMemories(workspace);
+          const memory = catalog.memories.find((m) => m.id === input['id']);
+          if (!memory) {
+            response.writeHead(404, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Memory is no longer available. Refresh and try again.' }));
+            return;
+          }
+          await launch(input['editor'] as Editor, memory.path);
+          response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ opened: true }));
           return;
         }
         const listing = await listInitiatives(workspace.initiativesDir);
         const entry = listing.entries.find(entry => entry.id === input['id']);
         if (!entry) {
-          response.writeHead(404, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Init folder is no longer available. Refresh and try again.' }));
+          response.writeHead(404, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Init is no longer available. Refresh and try again.' }));
           return;
         }
         const target = input['target'] === 'roadmap'

@@ -7,6 +7,7 @@ import { isDirectory, pathExists, pathsBelow } from './paths.ts';
 
 export const WORKSPACE_CONFIG_FILENAME = 'grind-workspace.json';
 export const INITIATIVES_FOLDER = 'initiatives';
+export const MEMORIES_FOLDER = 'memories';
 
 export interface Workspace {
   /** Directory containing the configuration file. */
@@ -17,6 +18,7 @@ export interface Workspace {
   /** Root of the Git repository containing the state directory. */
   stateGitRoot: string;
   initiativesDir: string;
+  memoriesDir: string;
 }
 
 export interface LoadWorkspaceOptions {
@@ -64,6 +66,7 @@ export async function loadWorkspace(options: LoadWorkspaceOptions): Promise<Work
     stateDir: realStateDir,
     stateGitRoot,
     initiativesDir: path.join(realStateDir, INITIATIVES_FOLDER),
+    memoriesDir: path.join(realStateDir, MEMORIES_FOLDER),
   };
 }
 

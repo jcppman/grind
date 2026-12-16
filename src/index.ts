@@ -11,6 +11,7 @@ export * from './inspect.ts';
 export * from './git.ts';
 export * from './ledger.ts';
 export * from './lifecycle-commands.ts';
+export * from './memories.ts';
 export * from './notes.ts';
 export * from './operations.ts';
 export * from './paths.ts';

@@ -7,8 +7,10 @@ Load the [context workflow](../context/SKILL.md) for the init, then follow Prepa
 initiative in [execution](../../docs/protocol/execution.md#prepare-an-initiative). Pass the user's
 fragment as the identifier; the CLI resolves a unique fragment and reports ambiguity.
 
-If the init is closed, ask whether to reopen it before anything else, and reopen it
-by editing the ledger as the protocol describes.
+If the init is in `parked` or `done` and the user is actively resuming it, offer (or
+run when clearly requested) `node <plugin-root>/scripts/grind.mjs move <init> desk --json`
+to put it back on the Desk. If a legacy folder init has `status: closed` and needs
+formal reopening, ask before editing its ledger as the protocol describes.
 
 Resolve the plugin root from this SKILL.md. For each repository with a recorded
 branch, run

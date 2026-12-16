@@ -3,6 +3,13 @@ import { getString, isRecord, type Frontmatter } from './frontmatter.ts';
 import { isContainedRelativePath, normalizeRepositoryPath } from './paths.ts';
 
 export const LEDGER_TYPE = 'Initiative Ledger';
+export const SINGLE_FILE_INIT_TYPE = 'Init';
+export const LANES = ['desk', 'parked', 'done'] as const;
+export type Lane = (typeof LANES)[number];
+
+export function isLane(value: unknown): value is Lane {
+  return typeof value === 'string' && (LANES as readonly string[]).includes(value);
+}
 
 export interface RepositoryEntry {
   /** Workspace-relative path of the repository. */
@@ -18,6 +25,9 @@ export interface ClosureRecord {
 
 export interface LedgerState {
   status: 'open' | 'closed';
+  lane: Lane;
+  refs: string[];
+  memories: string[];
   need_verify?: boolean;
   verified?: boolean;
   updated_at: string;
@@ -105,6 +115,20 @@ export function validateLedger(
     fail('INVALID_STATUS', '`grind.status` must be "open" or "closed"');
   }
 
+  let lane: Lane | null = null;
+  if ('lane' in grind && grind['lane'] !== undefined) {
+    if (!isLane(grind['lane'])) {
+      fail('INVALID_LANE', '`grind.lane` must be "desk", "parked", or "done"');
+    } else {
+      lane = grind['lane'];
+    }
+  } else if (status === 'open' || status === 'closed') {
+    lane = status === 'closed' ? 'done' : 'desk';
+  }
+
+  const refs = parseOptionalStringList(grind['refs'], 'grind.refs', fail);
+  const memories = parseOptionalStringList(grind['memories'], 'grind.memories', fail);
+
   for (const key of ['need_verify', 'verified']) {
     if (key in grind && typeof grind[key] !== 'boolean') {
       fail('INVALID_VERIFICATION', `grind.${key} must be a boolean`);
@@ -149,6 +173,9 @@ export function validateLedger(
   return {
     state: {
       status: status as 'open' | 'closed',
+      lane: lane as Lane,
+      refs,
+      memories,
       ...(typeof grind['need_verify'] === 'boolean' ? { need_verify: grind['need_verify'] } : {}),
       ...(typeof grind['verified'] === 'boolean' ? { verified: grind['verified'] } : {}),
       updated_at: updatedAt as string,
@@ -162,6 +189,95 @@ export function validateLedger(
     legacy: false,
     diagnostics,
   };
+}
+
+/** Validates a lightweight single-file init (`type: Init` with `grind.root: true`). */
+export function validateSingleFileInit(
+  frontmatter: Frontmatter,
+  filePath: string,
+): LedgerValidation {
+  const diagnostics: Diagnostic[] = [];
+  if (!frontmatter.hasFrontmatter || frontmatter.error !== undefined || frontmatter.data === null) {
+    diagnostics.push(
+      diagnostic('error', 'FRONTMATTER_INVALID', frontmatter.error ?? 'Single-file init requires YAML frontmatter', filePath),
+    );
+    return { state: null, legacy: false, diagnostics };
+  }
+  const grind = frontmatter.data['grind'];
+  if (!isRecord(grind)) {
+    diagnostics.push(diagnostic('error', 'MISSING_GRIND_STATE', 'Init frontmatter has no `grind` mapping', filePath));
+    return { state: null, legacy: false, diagnostics };
+  }
+  const fail = (code: string, message: string): void => {
+    diagnostics.push(diagnostic('error', code, message, filePath));
+  };
+
+  let lane: Lane = 'desk';
+  if ('lane' in grind && grind['lane'] !== undefined) {
+    if (!isLane(grind['lane'])) {
+      fail('INVALID_LANE', '`grind.lane` must be "desk", "parked", or "done"');
+    } else {
+      lane = grind['lane'];
+    }
+  } else if (grind['status'] === 'closed') {
+    lane = 'done';
+  }
+
+  let updatedAt = getString(grind, 'updated_at');
+  if (updatedAt !== null && !isTimestampWithOffset(updatedAt)) {
+    fail('INVALID_TIMESTAMP', '`grind.updated_at` must be an ISO 8601 timestamp with a UTC offset');
+  }
+  if (updatedAt === null) {
+    updatedAt = '1970-01-01T00:00:00Z';
+  }
+
+  const refs = parseOptionalStringList(grind['refs'], 'grind.refs', fail);
+  const memories = parseOptionalStringList(grind['memories'], 'grind.memories', fail);
+  const repositories = grind['repositories'] === undefined
+    ? []
+    : parseRepositories(grind['repositories'], fail);
+
+  if (hasErrors(diagnostics)) {
+    return { state: null, legacy: false, diagnostics };
+  }
+  return {
+    state: {
+      status: lane === 'done' ? 'closed' : 'open',
+      lane,
+      refs,
+      memories,
+      updated_at: updatedAt,
+      phase: getString(grind, 'phase'),
+      current_task: getString(grind, 'current_task'),
+      next_action: getString(grind, 'next_action'),
+      result: getString(grind, 'result'),
+      closed: null,
+      repositories: repositories as RepositoryEntry[],
+    },
+    legacy: false,
+    diagnostics,
+  };
+}
+
+export function parseOptionalStringList(
+  value: unknown,
+  label: string,
+  fail: (code: string, message: string) => void,
+): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    fail('INVALID_LIST', `\`${label}\` must be a list of strings`);
+    return [];
+  }
+  const items: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim() === '') {
+      fail('INVALID_LIST', `\`${label}\` entries must be nonempty strings`);
+    } else {
+      items.push(item.trim());
+    }
+  }
+  return [...new Set(items)];
 }
 
 function parseClosure(

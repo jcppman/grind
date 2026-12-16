@@ -38,7 +38,7 @@ export async function inspectWorkspace(context: CommandContext, options: ListOpt
   for (const entry of listing.initiatives) {
     try {
       const record = await readInitiative(entry.dir, { workspace: context.workspace, roadmapCatalog });
-      const loaded = await inspectInitiative(context.workspace, { id: entry.id, dir: entry.dir, archived: false }, record);
+      const loaded = await inspectInitiative(context.workspace, { id: entry.id, dir: entry.dir, shape: entry.shape, archived: false }, record);
       const linkDiagnostics: { path: string; error: string }[] = [];
       const links = record.index ? navigation(record.index.frontmatter.body, record.index.path) : [];
       if (record.index) {
@@ -75,7 +75,8 @@ export async function inspectWorkspace(context: CommandContext, options: ListOpt
           pullRequests.push({ url, status: 'observed', observedAt: new Date().toISOString(), data: await cache.get(url) });
         } catch (error) { pullRequests.push({ url, status: 'unavailable', error: (error as Error).message }); }
       }
-      initiatives.push({ id: entry.id, state: loaded.state, complete: Boolean(record.intent && record.ledger && record.index && loaded.state) && !hasErrors(loaded.diagnostics) && !linkDiagnostics.length, roadmap: loaded.roadmap, repositories, notes: (await readNotes(entry.dir)).length, pendingOperations: pendingOperations.filter(op => op.target === entry.id), diagnostics: loaded.diagnostics, linkDiagnostics, pullRequests });
+      const complete = (record.shape === 'file' ? Boolean(record.intent && loaded.state) : Boolean(record.intent && record.ledger && record.index && loaded.state)) && !hasErrors(loaded.diagnostics) && !linkDiagnostics.length;
+      initiatives.push({ id: entry.id, shape: entry.shape, state: loaded.state, complete, roadmap: loaded.roadmap, repositories, notes: (await readNotes(entry.dir)).length, pendingOperations: pendingOperations.filter(op => op.target === entry.id), diagnostics: loaded.diagnostics, linkDiagnostics, pullRequests });
     } catch (error) {
       initiatives.push({ id: entry.id, complete: false, error: (error as Error).message });
     }

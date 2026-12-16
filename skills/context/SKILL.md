@@ -9,13 +9,18 @@ Resolve the plugin root from this SKILL.md's location. Run
 scoped identifier or a unique fragment of it. Do not use a global Grind installation. Node.js 24+ and Git
 are required.
 
-The result includes intent, ledger, required constraints, where each recorded
-branch is checked out, review notes, navigation, resolved roadmaps, and entry rules. Roadmaps provide
-planning context, not execution authorization; the root intent’s `grind.roadmap`
-identifies the initiative association. Do not reread these sources or the
-full protocol merely to load context. If `complete` is false, explain diagnostics
-and resolve missing required context before substantive work. Observations do not
-verify arbitrary claims in ledger prose.
+The result includes intent, ledger (or single-file init body), required constraints,
+linked **memories** (with their connected memories and sibling init backlinks), where
+each recorded branch is checked out, review notes, navigation, resolved roadmaps, and
+entry rules. Roadmaps provide planning context, not execution authorization; the root
+intent’s `grind.roadmap` identifies the initiative association. Do not reread these
+sources or the full protocol merely to load context. If `complete` is false, explain
+diagnostics and resolve missing required context before substantive work. Observations
+do not verify arbitrary claims in ledger prose.
+
+To look up prior decisions or related work outside a specific init, run
+`node <plugin-root>/scripts/grind.mjs memory search <query> --json` or
+`memory show <id> --json`.
 
 When the user requests roadmap authoring or reorganization, read the Roadmaps
 [reference](../../docs/protocol/roadmaps.md). Keep product direction

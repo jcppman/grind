@@ -68,16 +68,24 @@ work. Continue independent housekeeping while that decision is pending.
 ## Apply proportionate cleanup
 
 For an audit-only request, report findings and suggested changes. For requested
-housekeeping, make evidence-backed record corrections within scope. Reuse existing
-inits; use the [create workflow](../create/SKILL.md) when the user has authorized
-tracking uncovered goals. Avoid splitting every roadmap bullet into its own init.
+housekeeping, focus on keeping the Desk small and the Memory layer sharp rather than
+running guilt-driven closure sweeps:
 
-Use the [close workflow](../close/SKILL.md) for outcomes verified complete when
-closure is in scope. Preserve unresolved limitations and transfer legitimate
-follow-ups to an existing or authorized new owner without weakening completion
-criteria. Lack of activity is not abandonment; closing abandoned work requires a
-user decision. Do not archive, switch branches, implement product
-fixes, merge PRs, or publish releases merely to make records look complete.
+- **Keep the Desk focused:** propose `grind move <init> parked` for idle/paused cards
+  and `grind move <init> done` for cards whose work is finished (or use the
+  [close workflow](../close/SKILL.md) when formal outcome recording is requested).
+- **Distill into `memories/`:** fold settled decisions, constraints, and operational
+  findings from finished or long-lived inits into concise topic notes under
+  `memories/`, and compact oversized ledgers or `Read on every context load` lists
+  that pull in already-merged milestones.
+- Reuse existing inits; use the [create workflow](../create/SKILL.md) only when the
+  user has authorized tracking uncovered goals. Avoid splitting every roadmap bullet
+  into its own init.
+- Preserve unresolved limitations and transfer legitimate follow-ups to an existing
+  or authorized new owner without weakening completion criteria. Lack of activity is
+  not abandonment; closing abandoned work requires a user decision. Do not archive,
+  switch branches, implement product fixes, merge PRs, or publish releases merely to
+  make records look complete.
 
 Review initiative assets before closure. Retire obsolete execution instructions
 and ad hoc helpers only after preserving useful decisions and evidence. Keep dated

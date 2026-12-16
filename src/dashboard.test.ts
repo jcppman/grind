@@ -78,10 +78,11 @@ test('local server refreshes data and rejects unrelated paths, origins, and writ
   const readData = async () => await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
   const page = await fetch(dashboard.url);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Initiatives/);
+  assert.match(await page.text(), /Desk &amp; Memory/);
   assert.match(page.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
   assert.match(await (await fetch(dashboard.url + 'app.js')).text(), /clipboard.writeText/);
   assert.deepEqual((await readData()).initiatives, []);
+  assert.deepEqual((await readData()).memories, []);
   const dir = await writeInitiative(ws, 'new');
   assert.equal((await readData()).initiatives[0]?.id, 'new');
   await writeFile(path.join(dir, 'ledger.md'), '---\ntype: Initiative Ledger\ngrind: broken\n---\n');
@@ -202,4 +203,57 @@ test('dashboard opens only the currently resolved roadmap', async t => {
   assert.equal((await send('linked')).status, 404);
   assert.equal((await dashboardData(workspace)).initiatives.find(i => i.id === 'linked')?.roadmap, null);
   assert.equal(calls.length, 1);
+});
+
+test('dashboard supports creating single-file cards, moving lanes, updating next_action, and opening memories', async (t) => {
+  const ws = await makeTempWorkspace();
+  t.after(ws.cleanup);
+  const workspace = await loadWorkspace({ cwd: ws.root });
+  await mkdir(path.join(workspace.memoriesDir, 'givery'), { recursive: true });
+  const memFile = path.join(workspace.memoriesDir, 'givery', 'tcm.md');
+  await writeFile(memFile, '---\ntype: Memory\ntitle: TCM Memory\n---\n\n# TCM Memory\n\nShared TCM rules.\n');
+  await git(ws.stateGitRoot, 'add', '-A');
+  await git(ws.stateGitRoot, 'commit', '-m', 'Add memory');
+
+  const opened: unknown[] = [];
+  const dashboard = await serveDashboard(workspace, async (editor, target) => { opened.push([editor, target]); });
+  t.after(dashboard.close);
+  const headers = { Origin: new URL(dashboard.url).origin, 'Content-Type': 'application/json' };
+  const post = (route: string, body: unknown, h = headers) => fetch(dashboard.url + route, {
+    method: 'POST', headers: h, body: JSON.stringify(body),
+  });
+
+  assert.equal((await post('create', { name: 'cst-2290' }, { ...headers, Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await post('move', { id: 'givery/cst-2290', lane: 'parked' }, { ...headers, Origin: 'https://evil.example' })).status, 403);
+
+  const createdRes = await post('create', {
+    name: 'cst-2290',
+    scope: 'givery',
+    lane: 'desk',
+    refs: ['CST-2290'],
+    memories: ['givery/tcm'],
+    nextAction: 'Draft API contract',
+  });
+  assert.equal(createdRes.status, 200);
+
+  let data = await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
+  assert.equal(data.initiatives.length, 1);
+  assert.equal(data.initiatives[0]?.lane, 'desk');
+  assert.equal(data.initiatives[0]?.shape, 'file');
+  assert.deepEqual(data.initiatives[0]?.refs, ['CST-2290']);
+  assert.equal(data.memories[0]?.linkedInits.length, 1);
+  assert.equal(data.memories[0]?.linkedInits[0]?.lane, 'desk');
+
+  assert.equal((await post('move', { id: 'givery/cst-2290', lane: 'parked' })).status, 200);
+  data = await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
+  assert.equal(data.initiatives[0]?.lane, 'parked');
+  assert.equal(data.memories[0]?.linkedInits[0]?.lane, 'parked');
+
+  assert.equal((await post('update', { id: 'givery/cst-2290', nextAction: 'Review with team' })).status, 200);
+  data = await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
+  assert.equal(data.initiatives[0]?.next, 'Review with team');
+
+  assert.equal((await post('open', { id: 'givery/tcm', target: 'memory', editor: 'vscode' })).status, 200);
+  assert.deepEqual(opened, [['vscode', memFile]]);
+  assert.equal((await post('open', { id: 'missing', target: 'memory', editor: 'vscode' })).status, 404);
 });

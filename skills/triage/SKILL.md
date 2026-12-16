@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Assess a project idea or request against open Grind inits and their actual progress, then propose placement and roadmap changes for user confirmation. Use when the user wants to capture work but has not decided which init should own it.
+description: Assess an idea, bug, or request against Grind inits, workspace memories, and external issue trackers (GitHub Issues, JIRA), then propose where it belongs — an existing or new ticket/issue, a local Desk or Parked init, a memory link, or a combination — and apply only what the user confirms. Use when capturing or routing work before choosing its home.
 ---
 
 Read [creation](../../docs/protocol/create.md),
@@ -8,95 +8,91 @@ Read [creation](../../docs/protocol/create.md),
 [Roadmaps](../../docs/protocol/roadmaps.md), and
 [Execution authorization and verification](../../docs/protocol/artifacts.md#execution-authorization-and-verification).
 Triage is read-only until the user confirms a concrete placement proposal. Invoking
-this skill alone does not authorize adding to an init or creating one.
+this skill alone does not authorize creating or editing Grind records, GitHub issues,
+or JIRA tickets.
 
-## Find a suitable owner
+## Search local and external sources
 
-Establish the requested outcome and target project from the conversation. Ask only
-when missing intent would materially affect placement. An automatic checkout
-association does not select the init for this request.
+Establish the requested outcome and target project or repository from the conversation.
+Ask only when missing intent would materially affect placement. An automatic checkout
+association does not select the owner.
 
-Resolve the plugin root from this SKILL.md. Run
-`node <plugin-root>/scripts/grind.mjs list [scope] --workspace <directory> --json`
-to inventory candidates. Node.js 24+ and Git are required. Include relevant
-cross-repository inits outside the project's scope folder when their outcomes may
-cover the request. Use the [context workflow](../context/SKILL.md) with full scoped
-IDs for plausible open candidates, then read relevant specifications and plans.
-Resolve incomplete required context before proposing changes to an affected init.
+Resolve the plugin root from this SKILL.md (Node.js 24+ and Git are required). Check
+both local Grind state and the project's external tracker before proposing placement:
 
-Match intended outcomes, scope, constraints, and acceptance criteria, not just
-keywords. Distinguish conceptual fit from whether the work should join the current
-execution. Prefer an existing owner when the addition fits its outcome and current
-execution scope. When an init is already being implemented, especially by another
-session or an active /goal run, prefer a separate follow-up for newly discovered
-issues that are not required to complete its agreed outcome. A broad feedback or
-backlog remit alone does not justify expanding an active run. Keep the issue in
-the current init when it is a regression or blocker within the agreed scope, or
-when the user explicitly chooses to expand that scope; explain any coordination
-and acceptance changes before proposing it. Propose a new init for a separate
-outcome or a follow-up whose inclusion would disrupt current delivery. Avoid
-duplicate inits and unnecessary tracking for trivial work; if no init is warranted,
-explain why and let the user decide whether to track it anyway.
+1. **Local Desk, Parked inits, and Memories:**
+   - Run `node <plugin-root>/scripts/grind.mjs list [scope] --workspace <directory> --json`
+     to inspect active (`desk`) and `parked` inits, including their recorded `refs` and
+     linked `memories`. Include cross-repository inits outside the scope folder when
+     their outcomes may cover the request.
+   - Run `node <plugin-root>/scripts/grind.mjs memory search <query> --workspace <directory> --json`
+     (or `memory list --json`) to find domain memories, settled decisions, and computed
+     backlinks to past or active inits in that area.
+   - Use the [context workflow](../context/SKILL.md) for plausible local candidates to
+     verify scope and constraints.
 
-Inspect relevant roadmaps and project navigation in the configured state directory;
-a null association does not establish that no roadmap exists. Propose an existing
-milestone only when the contribution fits. Leaving an init unassigned is valid.
-Include any proposed roadmap creation or milestone restructuring in the decision.
+2. **External issue trackers (read-only):**
+   - Check the target repository's **GitHub Issues and open PRs** using `gh` (following
+     the user's GitHub identity rules) when the project uses GitHub.
+   - Check **JIRA** using the workspace's configured JIRA tool or CLI when the project
+     tracks work in JIRA (follow repository or workspace instructions for project keys
+     and boards).
+   - If an external tracker is unavailable or unconfigured, state that gap explicitly
+     instead of assuming no ticket exists.
 
-## Assess actual progress
+## Assess fit and actual progress
 
-Use the ledger as a starting point, then check the relevant plan, code, tests, Git
-state, and delivery evidence in proportion to the addition. Use checkout locations
-reported by context or `git worktree list`; do not invoke start, create worktrees,
-switch branches, or modify implementation merely to assess placement. If evidence
-is unavailable or contradicts the ledger, state what is uncertain and how that
-affects the recommendation. Do not infer completion from phase labels alone.
+Match intended outcomes, constraints, and execution boundaries, not just keywords.
+When a plausible init or ticket is already underway, check its actual code, branch,
+or PR state in proportion to the request (without switching branches, creating
+worktrees, or modifying code).
 
-Determine where the addition belongs in the work and whether execution has passed
-that point:
+- Prefer attaching to an existing local init or ticket when the addition is a blocker
+  or regression within its agreed scope.
+- When an init is already mid-flight (especially in another session or an active
+  autonomous run), prefer a separate follow-up ticket or init rather than expanding
+  live execution scope.
+- Do not create a local init merely to park a distant idea: if the project uses
+  GitHub Issues or JIRA, keep unstarted backlog items in the external tracker and
+  create a local Desk card only when the work is near-term or active.
+- Conversely, do not force an external ticket when the work is exploratory, personal,
+  or has no tracker home; a local single-file init or memory note is sufficient.
+- For trivial work that needs neither a ticket nor an init, say so and let the user
+  decide.
 
-| Current state | Assess and propose |
-|---|---|
-| Not started | Scope compatibility and needed intent or acceptance-criteria updates. |
-| Planning | Affected assumptions, decisions, specifications, and plan sections. |
-| In progress; relevant work ahead | Placement in remaining work, dependencies, and validation changes. |
-| In progress; relevant work underway or completed | Code, tests, decisions, and completed steps that need revisiting; rework and sequencing consequences versus a separate follow-up init. |
-| Delivered; awaiting closure | Whether expanding the current scope is justified or a follow-up init is preferable; effects on delivery and closure. |
+## Confirm a two-axis proposal
 
-These are assessment categories, not new metadata values. Preserve valid prior
-verification as evidence for its original scope; do not imply it verifies the new
-requirement. Do not reopen closed inits or alter archived history during triage.
+Before writing anything, present one concise proposal covering both axes and wait
+for user confirmation:
 
-## Confirm the proposal
+1. **External tracker (JIRA / GitHub Issues):**
+   - Reuse or comment on an existing ticket/issue (naming its key/URL),
+   - Create a new ticket/issue (naming the exact project/repo, proposed title, and summary), or
+   - No external ticket needed.
+2. **Local Grind (Desk, Parked, and Memories):**
+   - Update an existing Desk/Parked init (and attach any found `refs:` or `memories:`),
+   - Create a new lightweight single-file init (`desk` or `parked`, with `refs:`, linked `memories:`, and `next_action`) — or a folder init only if it already warrants separate specs/plans,
+   - Keep in external tracker only (no local init yet), or
+   - Record a concise note in an existing memory without creating an init.
 
-Before any writes, present the understood request, the recommended existing init
-or proposed new init and scope, and the evidence supporting that choice. Explain
-the relevant progress, affected records, proposed acceptance conditions, rework,
-sequencing, and roadmap placement. State whether implementation is already
-authorized separately. Make the consequences clear enough for the user to approve
-the actual changes without reconstructing the investigation.
+Explain any overlap with in-flight work, rework consequences, and missing tracker
+access. Do not create tickets, create inits, or save checkpoints while confirmation
+is pending.
 
-Ask the user to confirm this proposal and wait. Do not create an init, append a
-backlog item, edit a plan, or save a checkpoint while confirmation is pending.
-Confirmation of the same concrete proposal earlier in the conversation remains
-valid; materially changed placement or consequences need a new decision.
+## Apply the confirmed placement
 
-## Apply the confirmed changes
+Inspect the state repository's dirty/staged state first and preserve unrelated work.
 
-Inspect the state repository's instructions and dirty/staged state, preserving
-unrelated work. Recheck relevant progress if work has moved since the assessment;
-return to the user if that materially changes the approved proposal.
+- **External tracker:** create or update only the confirmed GitHub issue or JIRA
+  ticket using the required identity and workspace rules, and capture its key/URL.
+- **New local init:** use the [create workflow](../create/SKILL.md) (preferring
+  `grind create <name> --file` with `--scope`, `--lane`, `--refs`, `--memories`, and
+  `--next` for lightweight cards).
+- **Existing local init:** update its working state, `refs`, or `memories` links,
+  and save with the [save workflow](../save/SKILL.md).
+- **Memory updates:** update the relevant `memories/<topic>.md` note only when the
+  user confirmed capturing durable context there.
 
-For a new init, use the [create workflow](../create/SKILL.md) with the confirmed
-outcome and repository scope. For an existing init, update the authoritative homes
-of the approved changes: intent only for outcome or scope changes, specifications
-for changed contracts, plans for changed sequencing, and the ledger for current
-state, essential decisions, and the next concrete action. Reconcile affected
-completion claims and identify work to revisit without erasing valid prior results.
-Keep small additions in existing records; do not generate a full planning harness.
-
-Apply only confirmed roadmap changes using the protocol's associations and ordinary
-links. Check affected contexts, roadmap resolution, links, and diffs, then use the
-[save workflow](../save/SKILL.md) for the checkpoint. Report the destination, changes,
-checkpoint result, and remaining uncertainty. Placement confirmation authorizes
-those record changes; begin implementation only when separately requested.
+Report the created/updated ticket links, local init or memory paths, checkpoint
+result, and remaining uncertainty. Confirming placement does not itself start
+implementation.

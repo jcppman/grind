@@ -3,11 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { inspectWorkspace } from './workspace-inspect.ts';
 import { contextCommand, formatContext } from './context.ts';
 import { contributeCommand } from './contribute.ts';
-import { createCommand, saveCommand } from './writes.ts';
+import { createCommand, createSingleFileCommand, moveLaneCommand, saveCommand } from './writes.ts';
 import { listCommand, statusCommand } from './commands.ts';
 import { archiveCommand, closeCommand } from './lifecycle-commands.ts';
 import { GrindError, type ErrorCode } from './errors.ts';
 import { formatList, formatNotes, formatPrune, formatRemovedWorktrees, formatRepositoryInitiatives, formatStatus, formatSwitch, formatWorktree } from './format.ts';
+import { isLane, type Lane } from './ledger.ts';
+import { formatMemoryDetail, formatMemoryList, listMemoriesCommand, searchMemoriesCommand, showMemoryCommand } from './memories.ts';
 import { addNote, listNotes, resolveNote } from './notes.ts';
 import { pruneWorktreesCommand } from './worktree-cleanup.ts';
 import { repositoryStatus, switchCommand, worktreeCommand } from './worktree.ts';
@@ -25,7 +27,9 @@ const DEFERRED_COMMANDS: Record<string, string> = {
 const USAGE = `Usage: grind <command> [options]
 
 Commands:
-  create <name>       create an initiative
+  create <name>       create an initiative (--file for a single-file desk card)
+  move <init> <lane>  move an initiative to desk, parked, or done
+  memory <action>     list, search, or show workspace memories (list|search|show)
   worktree <initiative> print where its work lives, creating a worktree if needed
   worktree prune      remove finished worktrees under <workspace>/.worktrees
   switch [initiative] bring it into this repository's canonical checkout;
@@ -54,6 +58,11 @@ Options:
   --force             switch even if the target worktree changed in the last few minutes
   --open              list only open initiatives
   --closed            list only closed initiatives
+  --lane <lane>       filter list by lane (desk|parked|done) or set lane for create --file
+  --file              create a lightweight single-file init instead of a folder
+  --refs <csv>        create --file: comma-separated external refs (JIRA keys / URLs)
+  --memories <csv>    create --file: comma-separated memory IDs to link
+  --next <text>       create --file: initial next action
   --filter <text>     list only initiatives whose id, roadmap, phase, task,
                       next action, or result contains the text
   --message <text>    checkpoint commit message for save or contribute
@@ -91,6 +100,11 @@ export interface ParsedArgs {
   open: boolean;
   closed: boolean;
   force: boolean;
+  file?: boolean;
+  lane?: string;
+  refs?: string;
+  memories?: string;
+  next?: string;
   removeWorktrees?: boolean;
   allowBlobs?: boolean;
   dryRun?: boolean;
@@ -122,6 +136,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     else if (arg === '--open') parsed.open = true;
     else if (arg === '--closed') parsed.closed = true;
     else if (arg === '--force') parsed.force = true;
+    else if (arg === '--file') parsed.file = true;
     else if (arg === '--remove-worktrees') parsed.removeWorktrees = true;
     else if (arg === '--allow-blobs') parsed.allowBlobs = true;
     else if (arg === '--dry-run') parsed.dryRun = true;
@@ -138,10 +153,10 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       const value = argv[++i];
       if (value === undefined) throw new GrindError('USAGE', '--body-file requires a value');
       parsed.bodyFile = value;
-    } else if (['--scope', '--filter', '--message', '--title', '--body', '--revision', '--pr', '--outcome', '--result', '--notes', '--date', '--repo', '--init'].includes(arg)) {
+    } else if (['--scope', '--filter', '--lane', '--refs', '--memories', '--next', '--message', '--title', '--body', '--revision', '--pr', '--outcome', '--result', '--notes', '--date', '--repo', '--init'].includes(arg)) {
       const value = argv[++i];
       if (value === undefined) throw new GrindError('USAGE', `${arg} requires a value`);
-      parsed[arg.slice(2) as 'scope' | 'filter' | 'message' | 'title' | 'body' | 'revision' | 'pr' | 'outcome' | 'result' | 'notes' | 'date' | 'repo' | 'init'] = value;
+      parsed[arg.slice(2) as 'scope' | 'filter' | 'lane' | 'refs' | 'memories' | 'next' | 'message' | 'title' | 'body' | 'revision' | 'pr' | 'outcome' | 'result' | 'notes' | 'date' | 'repo' | 'init'] = value;
     } else if (arg.startsWith('--workspace=')) parsed.workspace = arg.slice('--workspace='.length);
     else if (arg === '-' && parsed.command === 'note') parsed.positional.push(arg);
     else if (arg.startsWith('-')) throw new GrindError('USAGE', `Unknown option ${arg}`);
@@ -187,17 +202,22 @@ export async function run(argv: readonly string[]): Promise<number> {
     if (args.command === 'start') {
       throw new GrindError('USAGE', '"grind start" was removed; use /grind:start, or grind worktree <initiative> for the working path');
     }
-    if (!['inspect', 'list', 'status', 'context', 'create', 'worktree', 'switch', 'note', 'save', 'contribute', 'close', 'archive', 'dashboard'].includes(args.command)) {
+    if (!['inspect', 'list', 'status', 'context', 'create', 'move', 'memory', 'worktree', 'switch', 'note', 'save', 'contribute', 'close', 'archive', 'dashboard'].includes(args.command)) {
       throw new GrindError('USAGE', `Unknown command "${args.command}"`);
     }
-    if (args.command !== 'note' && args.positional.length > (args.command === 'dashboard' ? 0 : 1)) {
+    const maxPositional = args.command === 'dashboard' ? 0 : (args.command === 'move' || args.command === 'memory') ? 2 : 1;
+    if (args.command !== 'note' && args.positional.length > maxPositional) {
       throw new GrindError('USAGE', `Too many arguments for "grind ${args.command}"`);
     }
-    for (const [option, command] of [['scope', 'create'], ['filter', 'list'], ['title', 'contribute'], ['body', 'contribute'], ['bodyFile', 'contribute'], ['revision', 'contribute'], ['pr', 'contribute'], ['outcome', 'close'], ['result', 'close'], ['notes', 'close'], ['date', 'close'], ['repo', 'worktree'], ['init', 'note'], ['force', 'switch']] as const) {
+    for (const [option, command] of [['scope', 'create'], ['file', 'create'], ['refs', 'create'], ['memories', 'create'], ['next', 'create'], ['filter', 'list'], ['title', 'contribute'], ['body', 'contribute'], ['bodyFile', 'contribute'], ['revision', 'contribute'], ['pr', 'contribute'], ['outcome', 'close'], ['result', 'close'], ['notes', 'close'], ['date', 'close'], ['repo', 'worktree'], ['init', 'note'], ['force', 'switch']] as const) {
       if (args[option] !== undefined && args[option] !== false && args.command !== command) {
         const flag = option === 'bodyFile' ? 'body-file' : option;
         throw new GrindError('USAGE', `--${flag} is only supported by ${command}`);
       }
+    }
+    if (args.lane !== undefined) {
+      if (!['list', 'create'].includes(args.command)) throw new GrindError('USAGE', '--lane is only supported by list or create');
+      if (!isLane(args.lane)) throw new GrindError('USAGE', '--lane must be desk, parked, or done');
     }
     if (args.message !== undefined && !['save', 'contribute'].includes(args.command)) {
       throw new GrindError('USAGE', '--message is only supported by save or contribute');
@@ -239,8 +259,42 @@ export async function run(argv: readonly string[]): Promise<number> {
       process.once('SIGTERM', stop);
       emit(json, { ok: true, data: { url: dashboard.url } }, `Dashboard: ${dashboard.url}\nPress Ctrl-C to stop.`);
     } else if (args.command === 'create') {
-      const result = await createCommand(context, identifier!, args.scope);
-      emit(json, { ok: true, data: result }, `Created ${result.id} at ${result.dir}`);
+      if (args.file === true || args.refs !== undefined || args.memories !== undefined || args.next !== undefined || args.lane !== undefined) {
+        const result = await createSingleFileCommand(context, identifier!, {
+          ...(args.scope === undefined ? {} : { scope: args.scope }),
+          ...(args.lane === undefined ? {} : { lane: args.lane as Lane }),
+          ...(args.refs === undefined ? {} : { refs: args.refs.split(',').map((s) => s.trim()).filter(Boolean) }),
+          ...(args.memories === undefined ? {} : { memories: args.memories.split(',').map((s) => s.trim()).filter(Boolean) }),
+          ...(args.next === undefined ? {} : { nextAction: args.next }),
+        });
+        emit(json, { ok: true, data: result }, `Created ${result.id} (${result.lane}) at ${result.file}`);
+      } else {
+        const result = await createCommand(context, identifier!, args.scope);
+        emit(json, { ok: true, data: result }, `Created ${result.id} at ${result.dir}`);
+      }
+    } else if (args.command === 'move') {
+      if (args.positional.length !== 2) throw new GrindError('USAGE', 'Usage: grind move <initiative> <desk|parked|done>');
+      const targetLane = args.positional[1];
+      if (!isLane(targetLane)) throw new GrindError('USAGE', 'Lane must be desk, parked, or done');
+      const result = await moveLaneCommand(context, args.positional[0], targetLane);
+      emit(json, { ok: true, data: result }, `Moved ${result.id} to ${result.lane}${result.commit ? ` (${result.commit})` : ''}`);
+      if (!json && result.warning) process.stderr.write(`grind: warning: ${result.warning}\n`);
+    } else if (args.command === 'memory') {
+      const [action, target] = args.positional;
+      if (action === 'list' || action === undefined) {
+        const result = await listMemoriesCommand(workspace, target);
+        emit(json, { ok: true, data: result }, formatMemoryList(result));
+      } else if (action === 'search') {
+        if (!target) throw new GrindError('USAGE', 'Usage: grind memory search <query>');
+        const result = await searchMemoriesCommand(workspace, target);
+        emit(json, { ok: true, data: result }, formatMemoryList(result));
+      } else if (action === 'show') {
+        if (!target) throw new GrindError('USAGE', 'Usage: grind memory show <id>');
+        const result = await showMemoryCommand(workspace, target);
+        emit(json, { ok: true, data: result }, formatMemoryDetail(result));
+      } else {
+        throw new GrindError('USAGE', 'Usage: grind memory list [scope] | search <query> | show <id>');
+      }
     } else if (pruning) {
       const result = await pruneWorktreesCommand(workspace, { dryRun: args.dryRun === true, ...(args.idleDays === undefined ? {} : { idleDays: args.idleDays }) });
       emit(json, { ok: true, data: result }, formatPrune(result));
@@ -294,6 +348,7 @@ export async function run(argv: readonly string[]): Promise<number> {
       const result = await listCommand(context, {
         ...(identifier === undefined ? {} : { scope: identifier }),
         ...(args.open ? { status: 'open' as const } : args.closed ? { status: 'closed' as const } : {}),
+        ...(args.lane === undefined ? {} : { lane: args.lane as Lane }),
         ...(args.filter === undefined ? {} : { filter: args.filter }),
       });
       emit(json, { ok: true, data: result }, formatList(result));

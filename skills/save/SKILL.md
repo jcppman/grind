@@ -20,7 +20,11 @@ corrections or successors. Keep artifact content paths workspace-relative. Readi
 
 Resolve the plugin root from this SKILL.md and run
 `node <plugin-root>/scripts/grind.mjs save [initiative] --message <checkpoint> --json`,
-with `--workspace <directory>` if needed. Report the returned commit or no-op.
+with `--workspace <directory>` if needed (works on both single-file and folder inits).
+Report the returned commit or no-op. When a session settles durable architectural
+decisions, constraints, or operational findings that outlive the current card, fold
+a concise summary into the relevant `memories/<topic>.md` note and keep the init
+itself thin and current-state-first.
 When another session already owns `ledger.md` or left uncommitted work in the init
 folder, use `grind contribute [initiative] --title <title>` instead of editing
 `ledger.md` or staging unrelated files. When compacting pending `updates/*.md`

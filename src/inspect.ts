@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { readInitiative, type InitiativeRecord } from './artifacts.ts';
 import { locateBranch, standardWorktreePath, type CheckoutKind } from './checkouts.ts';
-import type { InitiativeEntry } from './discovery.ts';
+import type { InitiativeEntry, InitiativeShape } from './discovery.ts';
 import { diagnostic, type Diagnostic } from './errors.ts';
 import { gitChangedFiles, gitToplevel } from './git.ts';
 import type { LedgerState, RepositoryEntry } from './ledger.ts';
@@ -36,6 +36,7 @@ export interface RepositoryInspection {
 export interface InitiativeInspection {
   id: string;
   dir: string;
+  shape: InitiativeShape;
   archived: boolean;
   state: LedgerState | null;
   legacy: boolean;
@@ -62,6 +63,7 @@ export async function inspectInitiative(
   return {
     id: entry.id,
     dir: entry.dir,
+    shape: entry.shape,
     archived: entry.archived,
     state,
     legacy: record.ledgerState?.legacy ?? false,

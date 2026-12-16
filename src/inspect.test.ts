@@ -6,7 +6,7 @@ import { inspectInitiative } from './inspect.ts';
 import { closedLedger, git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 
-const entry = (id: string, dir: string) => ({ id, dir, archived: false });
+const entry = (id: string, dir: string) => ({ id, dir, shape: 'folder' as const, archived: false });
 
 test('observed state follows wherever the recorded branch is checked out', async (t) => {
   const ws = await makeTempWorkspace();
