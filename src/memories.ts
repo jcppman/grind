@@ -196,24 +196,29 @@ export async function readMemories(
 
 async function collectInitMemoryLinks(workspace: Workspace) {
   const listing = await listInitiatives(workspace.initiativesDir);
+  const active = listing.entries.filter((entry) => !entry.archived);
   const rows: Array<{ id: string; lane: Lane; status: 'open' | 'closed' | null; updatedAt: string | null; memories: string[] }> = [];
-  for (const entry of listing.entries) {
-    if (entry.archived) continue;
-    try {
-      const record = await readInitiative(entry.dir, { workspace });
-      const state = record.ledgerState?.state;
-      if (!state || state.memories.length === 0) continue;
-      rows.push({
-        id: entry.id,
-        lane: state.lane,
-        status: state.status,
-        updatedAt: state.updated_at,
-        memories: state.memories,
-      });
-    } catch {
-      // Malformed inits are surfaced by init inspection, not memory backlink collection.
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < active.length) {
+      const entry = active[next++]!;
+      try {
+        const record = await readInitiative(entry.dir);
+        const state = record.ledgerState?.state;
+        if (!state || state.memories.length === 0) continue;
+        rows.push({
+          id: entry.id,
+          lane: state.lane,
+          status: state.status,
+          updatedAt: state.updated_at,
+          memories: state.memories,
+        });
+      } catch {
+        // Malformed inits are surfaced by init inspection, not memory backlink collection.
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(16, active.length) }, () => worker()));
   return rows;
 }
 

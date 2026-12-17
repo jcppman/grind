@@ -189,7 +189,7 @@ async function openInitiativeBranches(workspace: Workspace): Promise<Set<string>
   const listing = await listInitiatives(workspace.initiativesDir);
   for (const entry of listing.entries) {
     if (entry.archived) continue;
-    const record = await readInitiative(entry.dir, { workspace });
+    const record = await readInitiative(entry.dir);
     const state = record.ledgerState?.state;
     if (state?.status !== 'open') continue;
     for (const repository of state.repositories) owned.add(`${normalizeRepositoryPath(repository.path)}\0${repository.branch}`);

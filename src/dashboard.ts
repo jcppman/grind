@@ -6,7 +6,7 @@ import path from 'node:path';
 import { listInitiatives } from './discovery.ts';
 import { GrindError } from './errors.ts';
 import { formatSwitch } from './format.ts';
-import { inspectInitiative } from './inspect.ts';
+import { createInspectCache, inspectInitiative } from './inspect.ts';
 import { isLane, type Lane } from './ledger.ts';
 import { readMemories } from './memories.ts';
 import { tracksPath } from './resolve.ts';
@@ -27,80 +27,104 @@ function scopeFromId(id: string, archived: boolean): string {
   return clean.includes('/') ? clean.split('/')[0]! : 'workspace';
 }
 
+async function mapConcurrent<T, R>(items: readonly T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const run = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index]!);
+    }
+  };
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => run());
+  await Promise.all(workers);
+  return results;
+}
+
 export async function dashboardData(workspace: Workspace) {
   const listing = await listInitiatives(workspace.initiativesDir);
-  const initiatives = [];
-  const initMemoryRows: Array<{ id: string; lane: Lane; status: 'open' | 'closed' | null; updatedAt: string | null; memories: string[] }> = [];
-
-  for (const entry of listing.entries) {
+  const inspectCache = createInspectCache(workspace);
+  const rows = await mapConcurrent(listing.entries, 16, async (entry) => {
     const openDir = entry.shape === 'file' ? path.dirname(entry.dir) : entry.dir;
     const title = entry.id.split('/').pop() ?? entry.id;
     const scope = scopeFromId(entry.id, entry.archived);
     try {
-      const inspection = await inspectInitiative(workspace, entry);
+      const inspection = await inspectInitiative(workspace, entry, undefined, inspectCache);
       const lane = inspection.state?.lane ?? (entry.archived ? 'done' : null);
       const refs = inspection.state?.refs ?? [];
       const memories = inspection.state?.memories ?? [];
-      if (!entry.archived && inspection.state && memories.length > 0) {
-        initMemoryRows.push({
+      const memoryRow = !entry.archived && inspection.state && memories.length > 0
+        ? {
+            id: entry.id,
+            lane: inspection.state.lane,
+            status: inspection.state.status,
+            updatedAt: inspection.state.updated_at,
+            memories,
+          }
+        : null;
+      return {
+        memoryRow,
+        initiative: {
           id: entry.id,
-          lane: inspection.state.lane,
-          status: inspection.state.status,
-          updatedAt: inspection.state.updated_at,
+          title,
+          scope,
+          shape: entry.shape,
+          directory: entry.dir,
+          command: directoryCommand(openDir),
+          archived: entry.archived,
+          roadmap: inspection.roadmap,
+          status: inspection.state?.status ?? null,
+          lane,
+          refs,
           memories,
-        });
-      }
-      initiatives.push({
-        id: entry.id,
-        title,
-        scope,
-        shape: entry.shape,
-        directory: entry.dir,
-        command: directoryCommand(openDir),
-        archived: entry.archived,
-        roadmap: inspection.roadmap,
-        status: inspection.state?.status ?? null,
-        lane,
-        refs,
-        memories,
-        updatedAt: inspection.state?.updated_at ?? null,
-        task: inspection.state?.current_task ?? null,
-        next: inspection.state?.next_action ?? null,
-        result: inspection.state?.result ?? null,
-        diagnostics: inspection.diagnostics,
-        repositories: inspection.repositories.map(({ recorded, observed }) => ({
-          name: recorded.path,
-          directory: observed.path ?? observed.canonical,
-          command: observed.path === null ? null : directoryCommand(observed.path),
-          branch: recorded.branch,
-          pullRequest: recorded.pull_request,
-          location: observed.kind,
-          changes: observed.changedFiles.length,
-          available: observed.repository,
-        })),
-      });
+          updatedAt: inspection.state?.updated_at ?? null,
+          task: inspection.state?.current_task ?? null,
+          next: inspection.state?.next_action ?? null,
+          result: inspection.state?.result ?? null,
+          diagnostics: inspection.diagnostics,
+          repositories: inspection.repositories.map(({ recorded, observed }) => ({
+            name: recorded.path,
+            directory: observed.path ?? observed.canonical,
+            command: observed.path === null ? null : directoryCommand(observed.path),
+            branch: recorded.branch,
+            pullRequest: recorded.pull_request,
+            location: observed.kind,
+            changes: observed.changedFiles.length,
+            available: observed.repository,
+          })),
+        },
+      };
     } catch (error) {
-      initiatives.push({
-        id: entry.id,
-        title,
-        scope,
-        shape: entry.shape,
-        directory: entry.dir,
-        command: directoryCommand(openDir),
-        archived: entry.archived,
-        status: null,
-        lane: entry.archived ? 'done' : null,
-        refs: [],
-        memories: [],
-        updatedAt: null,
-        task: null,
-        next: null,
-        result: null,
-        roadmap: null,
-        repositories: [],
-        diagnostics: [{ severity: 'error', code: 'INSPECTION_FAILED', message: (error as Error).message }],
-      });
+      return {
+        memoryRow: null,
+        initiative: {
+          id: entry.id,
+          title,
+          scope,
+          shape: entry.shape,
+          directory: entry.dir,
+          command: directoryCommand(openDir),
+          archived: entry.archived,
+          status: null,
+          lane: entry.archived ? 'done' : null,
+          refs: [],
+          memories: [],
+          updatedAt: null,
+          task: null,
+          next: null,
+          result: null,
+          roadmap: null,
+          repositories: [],
+          diagnostics: [{ severity: 'error', code: 'INSPECTION_FAILED', message: (error as Error).message }],
+        },
+      };
     }
+  });
+
+  const initiatives = rows.map((row) => row.initiative);
+  const initMemoryRows: Array<{ id: string; lane: Lane; status: 'open' | 'closed' | null; updatedAt: string | null; memories: string[] }> = [];
+  for (const row of rows) {
+    if (row.memoryRow) initMemoryRows.push(row.memoryRow);
   }
 
   const memoryCatalog = await readMemories(workspace, initMemoryRows);
@@ -304,7 +328,7 @@ export async function serveDashboard(workspace: Workspace, launch: OpenEditor = 
           return;
         }
         if (input['target'] === 'memory') {
-          const catalog = await readMemories(workspace);
+          const catalog = await readMemories(workspace, []);
           const memory = catalog.memories.find((m) => m.id === input['id']);
           if (!memory) {
             response.writeHead(404, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Memory is no longer available. Refresh and try again.' }));

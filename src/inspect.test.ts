@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { inspectInitiative } from './inspect.ts';
+import { createInspectCache, inspectInitiative } from './inspect.ts';
 import { closedLedger, git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 
@@ -70,4 +70,31 @@ test('closed and legacy ledgers are summarized', async (t) => {
   const legacyInspection = await inspectInitiative(workspace, entry('app/legacy', legacy));
   assert.equal(legacyInspection.legacy, true);
   assert.equal(legacyInspection.state, null);
+});
+
+test('shared InspectCache deduplicates repo probes and preserves per-initiative results', async (t) => {
+  const ws = await makeTempWorkspace();
+  t.after(() => ws.cleanup());
+  const app = await makeCheckout(ws, 'app', 'feature');
+  await writeFile(path.join(app, 'dirty.txt'), 'x');
+  await mkdir(path.join(ws.root, 'plain'));
+  const first = await writeInitiative(ws, 'app/one', {
+    ledger: openLedger([{ path: 'app', branch: 'feature' }, { path: 'missing', branch: 'main' }]),
+  });
+  const second = await writeInitiative(ws, 'app/two', {
+    ledger: openLedger([{ path: 'app', branch: 'feature' }, { path: 'plain', branch: 'main' }]),
+  });
+  const workspace = await loadWorkspace({ cwd: ws.root });
+  const cache = createInspectCache(workspace);
+  const [one, two] = await Promise.all([
+    inspectInitiative(workspace, entry('app/one', first), undefined, cache),
+    inspectInitiative(workspace, entry('app/two', second), undefined, cache),
+  ]);
+  assert.equal(cache.repositories.size, 3);
+  assert.equal(cache.changedFiles.size, 1);
+  assert.deepEqual(one.repositories[0]?.observed.changedFiles, ['?? dirty.txt']);
+  assert.deepEqual(two.repositories[0]?.observed.changedFiles, ['?? dirty.txt']);
+  assert.notEqual(one.repositories[0]?.observed.changedFiles, two.repositories[0]?.observed.changedFiles);
+  assert.deepEqual(one.diagnostics.map((d) => d.code), ['CHECKOUT_MISSING']);
+  assert.deepEqual(two.diagnostics.map((d) => d.code), ['CHECKOUT_NOT_REPOSITORY']);
 });

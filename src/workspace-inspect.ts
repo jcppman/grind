@@ -4,7 +4,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { listCommand, type CommandContext, type ListOptions } from './commands.ts';
 import { readInitiative } from './artifacts.ts';
-import { inspectInitiative } from './inspect.ts';
+import { createInspectCache, inspectInitiative } from './inspect.ts';
 import { readRoadmaps } from './roadmaps.ts';
 import { readNotes } from './notes.ts';
 import { hasErrors } from './errors.ts';
@@ -29,6 +29,7 @@ export async function inspectWorkspace(context: CommandContext, options: ListOpt
   const listing = await listCommand(context, options);
   const pendingOperations = await pendingOperationSummaries(context.workspace);
   const roadmapCatalog = await readRoadmaps(context.workspace.stateDir);
+  const inspectCache = createInspectCache(context.workspace, roadmapCatalog);
   let remote: RemoteReader | null = null, remoteError: string | null = null;
   if (options.remote) {
     try { remote = await remoteFactory(); } catch (error) { remoteError = (error as Error).message; }
@@ -38,7 +39,7 @@ export async function inspectWorkspace(context: CommandContext, options: ListOpt
   for (const entry of listing.initiatives) {
     try {
       const record = await readInitiative(entry.dir, { workspace: context.workspace, roadmapCatalog });
-      const loaded = await inspectInitiative(context.workspace, { id: entry.id, dir: entry.dir, shape: entry.shape, archived: false }, record);
+      const loaded = await inspectInitiative(context.workspace, { id: entry.id, dir: entry.dir, shape: entry.shape, archived: false }, record, inspectCache);
       const linkDiagnostics: { path: string; error: string }[] = [];
       const links = record.index ? navigation(record.index.frontmatter.body, record.index.path) : [];
       if (record.index) {

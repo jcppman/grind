@@ -180,7 +180,7 @@ async function repositoryInitiatives(workspace: Workspace, checkout: RepositoryC
   const worktrees = await listWorktrees(checkout.canonical);
   for (const entry of (await listInitiatives(workspace.initiativesDir)).entries) {
     if (entry.archived) continue;
-    const state = (await readInitiative(entry.dir, { workspace })).ledgerState?.state;
+    const state = (await readInitiative(entry.dir)).ledgerState?.state;
     if (state?.status !== 'open') continue;
     for (const repository of state.repositories.filter((item) => tracksPath(item, checkout.repositoryPath))) {
       const holder = worktrees.find((item) => item.branch === repository.branch);

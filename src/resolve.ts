@@ -168,7 +168,7 @@ export async function branchOwners(
   const listing = await listInitiatives(workspace.initiativesDir);
   for (const entry of listing.entries) {
     if (entry.archived) continue;
-    const record = await readInitiative(entry.dir, { workspace });
+    const record = await readInitiative(entry.dir);
     if (record.ledgerState?.state?.status !== 'open') continue;
     const repositories = record.ledgerState.state.repositories;
     if (repositories.some((r) => tracksPath(r, repositoryPath) && r.branch === branch)) {
