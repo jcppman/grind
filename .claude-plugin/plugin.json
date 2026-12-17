@@ -1,0 +1,10 @@
+{
+  "name": "grind",
+  "version": "0.10.1+382f31b",
+  "description": "Resume development initiatives from private, versioned records.",
+  "author": {
+    "name": "Chriest Yu"
+  },
+  "hooks": "./mod/hooks.json",
+  "types": "./mod/types/index.d.ts"
+}
