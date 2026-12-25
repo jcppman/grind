@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { listCommand } from './commands.ts';
+import { archiveCommand } from './lifecycle-commands.ts';
+import { logCommand } from './log.ts';
 import { migrateSchemaCommand, stripDeadFields } from './migrate.ts';
-import { commitState, git, makeTempWorkspace, writeCard, writeInitiative } from './test-helpers.ts';
+import { commitState, daysAgo, fakeGh, git, makeTempWorkspace, writeCard, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 
 const BODY = '\n# Ledger\n\n### Closed 2026-01-01\n\nstatus: closed stays in prose  \n\n---\nlane: desk\n';
@@ -63,4 +65,49 @@ test('migrate-schema covers both shapes and the archive, commits nothing, and is
   assert.match(await readFile(path.join(broken, 'ledger.md'), 'utf8'), /status: \[/);
   assert.deepEqual((await migrateSchemaCommand(workspace, { dryRun: false })).migrated, []);
   assert.deepEqual(await listed(), before);
+});
+
+test('an explicit closure survives migration as a last entry that archive accepts', async (t) => {
+  const ws = await makeTempWorkspace();
+  t.after(ws.cleanup);
+  const record = (days: number, closed: string) => doc(`type: Initiative Ledger\ngrind:\n  status: x\n  updated_at: ${daysAgo(days)}\n${closed}`);
+  const closed = (days: number, outcome: string) => `  closed:\n    date: ${daysAgo(days).slice(0, 10)}\n    outcome: ${outcome}\n`;
+  const old = await writeInitiative(ws, 'old', { ledger: record(70, closed(70, 'delivered')) });
+  await writeCard(ws, 'card', record(70, closed(70, 'abandoned')).replace('type: Initiative Ledger\ngrind:', 'type: Init\ngrind:\n  root: true'));
+  await writeInitiative(ws, 'resumed', { ledger: record(70, closed(70, 'delivered')) });
+  const young = await writeInitiative(ws, 'young', { ledger: record(10, closed(10, 'delivered')) });
+  const open = await writeInitiative(ws, 'open', { ledger: record(70, '') });
+  await writeInitiative(ws, 'undated', { ledger: record(70, '  closed: true\n') });
+  await commitState(ws);
+  const context = { workspace: await loadWorkspace({ cwd: ws.root }), cwd: ws.root };
+  const ledger = (dir: string) => readFile(path.join(dir, 'ledger.md'), 'utf8');
+  const bodyOf = (raw: string) => raw.slice(raw.indexOf('\n---\n') + 5);
+
+  const result = await migrateSchemaCommand(context.workspace, { dryRun: false });
+  assert.deepEqual(result.failed.map((item) => item.id), ['undated']);
+  const entry = `- ${daysAgo(70).slice(0, 10)} Closed as delivered.`;
+  assert.equal(result.migrated.find((item) => item.id === 'old')?.closure, entry);
+  assert.equal(bodyOf(await ledger(old)), `${BODY}\n${entry}\n`);
+  assert.equal(bodyOf(await ledger(open)), BODY);
+  assert.deepEqual((await migrateSchemaCommand(context.workspace, { dryRun: false })).migrated, []);
+  assert.equal(bodyOf(await ledger(old)), `${BODY}\n${entry}\n`);
+  await commitState(ws, 'migrated');
+
+  const gh = fakeGh();
+  await archiveCommand(context, 'old', gh);
+  await archiveCommand(context, 'card', gh);
+  assert.deepEqual(gh.calls, []);
+  await assert.rejects(archiveCommand(context, 'open', gh), { code: 'ARCHIVE_BLOCKED', message: /not known to be finished/ });
+  await assert.rejects(archiveCommand(context, 'young', gh), { code: 'ARCHIVE_BLOCKED', message: /within the last 60 days/ });
+
+  const age = async (dir: string) => {
+    const file = path.join(dir, 'ledger.md');
+    await writeFile(file, (await readFile(file, 'utf8')).replace(/updated_at: .*/, `updated_at: ${daysAgo(61)}`));
+    await commitState(ws, 'aged');
+  };
+  await age(young);
+  await archiveCommand(context, 'young', gh);
+  await logCommand(context, 'resumed', 'Reopened after a regression');
+  await age(path.join(ws.initiativesDir, 'resumed'));
+  await assert.rejects(archiveCommand(context, 'resumed', gh), { code: 'ARCHIVE_BLOCKED', message: /not known to be finished/ });
 });

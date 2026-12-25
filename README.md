@@ -84,7 +84,8 @@ the single-file init `initiatives/scratch/<branch>.md` first. Name another init 
 - **Memories** (`memories/`): topic and decision notes under `memories/**/*.md` that are kept true. Forward links (`grind.memories` on inits and `related` / Markdown links between memories) automatically compute symmetric memory links and `memory <- init` backlinks. Use `grind memory list [scope]`, `grind memory search <query>`, and `grind memory show <id>`; `grind context <init>` loads linked memories.
 
 `grind migrate-schema [--dry-run]` strips the fields that earlier versions stored, such
-as `status`, `lane` and `phase`, and changes nothing else. It leaves its changes
+as `status`, `lane` and `phase`. An init that was explicitly closed gets one log entry
+that keeps its closure date and outcome; nothing else changes. It leaves its changes
 uncommitted for review. The command is temporary.
 
 ## Dashboard

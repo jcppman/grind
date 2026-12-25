@@ -4,6 +4,7 @@ import { isMap, isScalar, isSeq, parse, parseDocument, type Pair, type YAMLMap }
 import { listInitiatives } from './discovery.ts';
 import { isRecord, splitFrontmatter } from './frontmatter.ts';
 import { ledgerFile } from './init-files.ts';
+import { appendEntry, closureEntry } from './log.ts';
 import { atomicWriteFile } from './operations.ts';
 import type { Workspace } from './workspace.ts';
 import { withStateLock } from './writes.ts';
@@ -15,6 +16,8 @@ export interface MigratedInit {
   id: string;
   file: string;
   removed: string[];
+  /** The log entry that now records the init's explicit closure. */
+  closure: string | null;
 }
 
 export interface MigrationResult {
@@ -25,20 +28,20 @@ export interface MigrationResult {
   failed: Array<{ id: string; file: string; error: string }>;
 }
 
-/** Strips the fields the current schema no longer has from every init, leaving all other bytes alone. Writes no commit. */
+/** Strips the fields the current schema no longer has from every init and logs the closures among them, leaving all other bytes alone. Writes no commit. */
 export async function migrateSchemaCommand(workspace: Workspace, options: { dryRun: boolean }): Promise<MigrationResult> {
   const migrate = async (): Promise<MigrationResult> => {
     const result: MigrationResult = { dryRun: options.dryRun, migrated: [], unchanged: 0, failed: [] };
     for (const entry of (await listInitiatives(workspace.initiativesDir)).entries) {
       const file = ledgerFile(entry);
       try {
-        const { text, removed } = stripDeadFields(await readFile(file, 'utf8'));
+        const { text, removed, closure } = migrateRecord(await readFile(file, 'utf8'));
         if (removed.length === 0) {
           result.unchanged += 1;
           continue;
         }
         if (!options.dryRun) await atomicWriteFile(file, text);
-        result.migrated.push({ id: entry.id, file, removed });
+        result.migrated.push({ id: entry.id, file, removed, closure });
       } catch (error) {
         result.failed.push({ id: entry.id, file, error: (error as Error).message });
       }
@@ -46,6 +49,22 @@ export async function migrateSchemaCommand(workspace: Workspace, options: { dryR
     return result;
   };
   return options.dryRun ? migrate() : withStateLock(workspace, migrate);
+}
+
+function migrateRecord(raw: string): { text: string; removed: string[]; closure: string | null } {
+  const { text, removed } = stripDeadFields(raw);
+  const closure = recordedClosure(parse(splitFrontmatter(raw).yaml));
+  return { text: closure === null ? text : appendEntry(text, closure), removed, closure: closure?.trim() ?? null };
+}
+
+function recordedClosure(data: unknown): string | null {
+  const closed = isRecord(data) && isRecord(data['grind']) ? data['grind']['closed'] ?? null : null;
+  if (closed === null) return null;
+  const { date, outcome } = isRecord(closed) ? closed : {};
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof outcome !== 'string' || !/^\w+$/.test(outcome)) {
+    throw new Error('`grind.closed` has no usable date and outcome; edit this file by hand');
+  }
+  return closureEntry(date, outcome);
 }
 
 export function stripDeadFields(raw: string): { text: string; removed: string[] } {

@@ -101,7 +101,19 @@ function formatEntry(body: string, now: string, source: string): string {
   return `- ${now.slice(0, 10)} ${now.slice(11, 16)}Z ${source}${lines.join('\n')}\n`;
 }
 
-function appendEntry(raw: string, entry: string): string {
+const CLOSURE = /(?:^|\n)- \d{4}-\d{2}-\d{2} Closed as \w+\.\s*$/;
+
+/** The record of an explicit closure from the schema that had one; `grind log` cannot produce it. */
+export function closureEntry(date: string, outcome: string): string {
+  return `- ${date} Closed as ${outcome}.\n`;
+}
+
+/** Whether the init ends with a closure entry; anything written after it means work resumed. */
+export function endsClosed(raw: string): boolean {
+  return CLOSURE.test(raw);
+}
+
+export function appendEntry(raw: string, entry: string): string {
   const ending = raw.endsWith('\n') ? raw : `${raw}\n`;
   return `${ending}${TRAILING_ENTRY.test(ending) || ending.endsWith('\n\n') ? '' : '\n'}${entry}`;
 }

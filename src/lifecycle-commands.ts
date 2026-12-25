@@ -1,12 +1,13 @@
-import { lstat, mkdir, rename } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { CommandContext } from './commands.ts';
 import { ARCHIVE_FOLDER } from './discovery.ts';
 import { GrindError } from './errors.ts';
 import { finished, runGh, type FinishedResult, type GhRunner } from './finished.ts';
 import { git } from './git.ts';
-import { ownedPaths } from './init-files.ts';
+import { ledgerFile, ownedPaths } from './init-files.ts';
 import { inspectInitiative, type InitiativeInspection } from './inspect.ts';
+import { endsClosed } from './log.ts';
 import { readNotes } from './notes.ts';
 import { initiativeReviewReferences } from './review-store.ts';
 import {
@@ -28,7 +29,7 @@ export const ARCHIVE_AFTER_DAYS = 60;
 export interface ArchiveReadiness {
   /** Whole days since `updated_at`, or null when the init was never stamped. */
   idleDays: number | null;
-  /** Reasons the init cannot be archived that need no network; `archive` also requires `finished`. */
+  /** Reasons the init cannot be archived that need no network; `archive` also requires a closure entry or `finished`. */
   blockers: string[];
 }
 
@@ -110,8 +111,10 @@ export async function archiveCommand(context: CommandContext, identifier?: strin
   if (readiness.blockers.length > 0 || inspection.state === null) {
     throw new GrindError('ARCHIVE_BLOCKED', `${inspection.id} cannot be archived: ${readiness.blockers.join('; ')}`, readiness);
   }
-  const result = await finished(context.workspace, inspection.state, gh);
-  if (result.verdict !== 'finished') throw new GrindError('ARCHIVE_BLOCKED', notFinished(inspection.id, result), { ...readiness, finished: result });
+  if (!endsClosed(await readFile(ledgerFile(inspection), 'utf8'))) {
+    const result = await finished(context.workspace, inspection.state, gh);
+    if (result.verdict !== 'finished') throw new GrindError('ARCHIVE_BLOCKED', notFinished(inspection.id, result), { ...readiness, finished: result });
+  }
   await assertInitialIndexClean(context.workspace);
   const destination = path.join(context.workspace.initiativesDir, ARCHIVE_FOLDER, ...`${inspection.id}${inspection.shape === 'file' ? '.md' : ''}`.split('/'));
   return resumeArchive(context.workspace, newArchiveOperation(inspection.id, { source: inspection.dir, destination, shape: inspection.shape }));

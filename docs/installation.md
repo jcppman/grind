@@ -186,7 +186,10 @@ records.
 Version 0.11 removed `status`, `lane`, `phase`, `current_task`, `resume`, `closed`,
 `need_verify`, `verified` and `repositories[].pull_request`. Grind ignores them where
 they remain. Run `grind migrate-schema --dry-run`, then `grind migrate-schema`, review
-the diff in the state repository, and commit it.
+the diff in the state repository, and commit it with `git`. `grind save` would restart the
+60 idle days that archiving requires. An init with a `closed` block gets a last log
+entry such as `- 2026-10-01 Closed as delivered.`, which
+[archiving](protocol.md#archiving) accepts as finished.
 
 ## Recovery
 

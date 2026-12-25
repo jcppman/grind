@@ -33,9 +33,9 @@ refuses unless all of the following hold:
 - No unresolved review notes or unresolved review batches exist.
 - No recorded branch is checked out anywhere.
 - No other archive operation is pending, and the init has no malformed state.
-- GitHub shows that the work is finished.
+- GitHub shows that the work is finished, or the init ends with a migrated closure.
 
-The last check runs only here, through `gh`, and its answer is not stored. Every
+The GitHub check runs only here, through `gh`, and its answer is not stored. Every
 recorded branch and every GitHub URL in `refs` must be done:
 
 | Observed | Verdict |
@@ -53,6 +53,12 @@ recorded branch and every GitHub URL in `refs` must be done:
 `unknown` is never treated as finished, so the init stays where it is. That costs
 nothing: an init that is not archived is only a longer list. References to other
 trackers, such as a JIRA key, are not checked.
+
+Inits that were closed under the earlier schema end with an entry such as
+`- 2026-10-01 Closed as delivered.`, written by `grind migrate-schema`. That entry is
+the user's own statement that the work is done, so `archive` accepts it without asking
+GitHub. Anything logged after it means work resumed, and the GitHub check applies
+again. Do not write such an entry by hand.
 
 `grind status <init>` shows what blocks archiving an init that has been idle for 60
 days, without asking GitHub. An archived init is read-only history. Work that resumes

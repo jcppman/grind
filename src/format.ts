@@ -247,7 +247,7 @@ export function formatPrune(result: PruneResult): string {
 }
 
 export function formatMigration(result: MigrationResult): string {
-  const lines = result.migrated.map((item) => `${item.id}: ${result.dryRun ? 'would remove' : 'removed'} ${item.removed.join(', ')}`);
+  const lines = result.migrated.map((item) => `${item.id}: ${result.dryRun ? 'would remove' : 'removed'} ${item.removed.join(', ')}${item.closure === null ? '' : `; ${result.dryRun ? 'would log' : 'logged'} "${item.closure}"`}`);
   lines.push(...result.failed.map((item) => `${item.id}: left unchanged: ${item.error}`));
   lines.push(`${result.migrated.length} init(s) ${result.dryRun ? 'would change' : 'changed'}, ${result.unchanged} already current, ${result.failed.length} left for manual repair.${result.dryRun ? ' Dry run; nothing was written.' : ' Review the changes with git diff and commit them.'}`);
   return lines.join('\n');
