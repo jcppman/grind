@@ -4,7 +4,7 @@ import { readInitiative } from './artifacts.ts';
 import { listInitiatives } from './discovery.ts';
 import { diagnostic, GrindError, type Diagnostic } from './errors.ts';
 import { getString, parseFrontmatter } from './frontmatter.ts';
-import { parseOptionalStringList, type Lane } from './ledger.ts';
+import { parseOptionalStringList } from './ledger.ts';
 import { isContainedRelativePath, pathExists, toPosix } from './paths.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -13,8 +13,6 @@ export const MEMORY_TYPE = 'Memory';
 export interface MemoryBacklink {
   id: string;
   title: string;
-  lane: Lane;
-  status: 'open' | 'closed' | null;
   updatedAt: string | null;
 }
 
@@ -112,7 +110,7 @@ async function collectMemoryFiles(dir: string, diagnostics: Diagnostic[]): Promi
 /** Reads every memory note under `memories/` and computes bi-directional links. */
 export async function readMemories(
   workspace: Workspace,
-  suppliedInits?: Array<{ id: string; lane: Lane; status: 'open' | 'closed' | null; updatedAt: string | null; memories: string[] }>,
+  suppliedInits?: Array<{ id: string; updatedAt: string | null; memories: string[] }>,
 ): Promise<MemoryCatalog> {
   const diagnostics: Diagnostic[] = [];
   const memories: MemoryEntry[] = [];
@@ -173,7 +171,6 @@ export async function readMemories(
   }
 
   const initRows = suppliedInits ?? (await collectInitMemoryLinks(workspace));
-  const laneOrder: Record<Lane, number> = { desk: 0, parked: 1, done: 2 };
   for (const row of initRows) {
     for (const memId of row.memories) {
       const mem = byId.get(memId);
@@ -181,14 +178,13 @@ export async function readMemories(
       mem.linkedInits.push({
         id: row.id,
         title: row.id.split('/').pop() ?? row.id,
-        lane: row.lane,
-        status: row.status,
         updatedAt: row.updatedAt,
       });
     }
   }
+  const time = (value: string | null) => (value === null ? 0 : Date.parse(value));
   for (const mem of memories) {
-    mem.linkedInits.sort((a, b) => laneOrder[a.lane] - laneOrder[b.lane] || a.id.localeCompare(b.id));
+    mem.linkedInits.sort((a, b) => time(b.updatedAt) - time(a.updatedAt) || a.id.localeCompare(b.id));
   }
 
   return { memories, diagnostics };
@@ -197,7 +193,7 @@ export async function readMemories(
 async function collectInitMemoryLinks(workspace: Workspace) {
   const listing = await listInitiatives(workspace.initiativesDir);
   const active = listing.entries.filter((entry) => !entry.archived);
-  const rows: Array<{ id: string; lane: Lane; status: 'open' | 'closed' | null; updatedAt: string | null; memories: string[] }> = [];
+  const rows: Array<{ id: string; updatedAt: string | null; memories: string[] }> = [];
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < active.length) {
@@ -208,8 +204,6 @@ async function collectInitMemoryLinks(workspace: Workspace) {
         if (!state || state.memories.length === 0) continue;
         rows.push({
           id: entry.id,
-          lane: state.lane,
-          status: state.status,
           updatedAt: state.updated_at,
           memories: state.memories,
         });
@@ -280,7 +274,7 @@ export function formatMemoryList(catalog: MemoryCatalog): string {
   return catalog.memories
     .map((m) => {
       const links = m.linkedInits.length > 0
-        ? ` [${m.linkedInits.map((i) => `${i.lane}:${i.title}`).join(', ')}]`
+        ? ` [${m.linkedInits.map((i) => i.title).join(', ')}]`
         : '';
       return `${m.id} — ${m.title}${links}\n  ${m.summary || '(no summary)'}`;
     })
@@ -289,7 +283,7 @@ export function formatMemoryList(catalog: MemoryCatalog): string {
 
 export function formatMemoryDetail(memory: MemoryEntry): string {
   const backlinks = memory.linkedInits.length > 0
-    ? memory.linkedInits.map((i) => `- [${i.lane}] ${i.id}`).join('\n')
+    ? memory.linkedInits.map((i) => `- ${i.id}`).join('\n')
     : '- (none)';
   const related = memory.connectedMemories.length > 0
     ? memory.connectedMemories.map((id) => `- ${id}`).join('\n')

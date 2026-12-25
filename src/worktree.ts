@@ -83,7 +83,6 @@ async function trackedRepository(context: CommandContext, entry: InitiativeEntry
   }
   if (recordedEntry !== undefined) return { entry, checkout, branch: recordedEntry.branch, unrecorded: false };
 
-  if (state.status !== 'open') throw new GrindError('UNSUPPORTED_OPERATION', `${entry.id} is closed; reopen it before recording a branch`);
   const branch = initiativeName(entry.id);
   const owners = (await branchOwners(context.workspace, checkout.repositoryPath, branch)).filter((owner) => owner.id !== entry.id);
   if (owners.length > 0) {
@@ -97,7 +96,7 @@ async function recordRepository(tracked: TrackedRepository): Promise<void> {
   const ledger = ledgerFile(tracked.entry);
   const raw = await readFile(ledger, 'utf8');
   await atomicWriteFile(ledger, editFrontmatter(raw, (document) => {
-    document.addIn(['grind', 'repositories'], document.createNode({ path: tracked.checkout.repositoryPath, branch: tracked.branch, pull_request: null }));
+    document.addIn(['grind', 'repositories'], document.createNode({ path: tracked.checkout.repositoryPath, branch: tracked.branch }));
   }));
 }
 
@@ -159,7 +158,6 @@ function blockedLinkWarnings(links: readonly InstructionLink[]): string[] {
 export interface RepositoryInitiative {
   id: string;
   branch: string;
-  current_task: string | null;
   next_action: string | null;
   path: string | null;
   kind: CheckoutKind | null;
@@ -169,26 +167,34 @@ export interface RepositoryStatus {
   repository: string;
   canonical: string;
   checkout: { path: string; branch: string | null; kind: CheckoutKind };
-  /** The open initiative owning the checkout's branch, when exactly one does. */
+  /** The initiative owning the checkout's branch, when exactly one does. */
   owner: RepositoryInitiative | null;
   owners: string[];
-  /** Other open initiatives tracking a branch in this repository. */
+  /** Other initiatives tracking a branch that still exists in this repository. */
   initiatives: RepositoryInitiative[];
+}
+
+/** Local branches and the remote branches known from the last fetch. */
+async function existingBranches(canonical: string): Promise<Set<string>> {
+  const local = await checkedGit(canonical, 'for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads');
+  const remote = await checkedGit(canonical, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes');
+  const current = await checkedGit(canonical, 'branch', '--show-current');
+  return new Set([local, remote, current].flatMap((output) => output.split('\n')).filter(Boolean));
 }
 
 async function repositoryInitiatives(workspace: Workspace, checkout: RepositoryCheckout): Promise<RepositoryInitiative[]> {
   const result: RepositoryInitiative[] = [];
   const worktrees = await listWorktrees(checkout.canonical);
+  const branches = await existingBranches(checkout.canonical);
   for (const entry of (await listInitiatives(workspace.initiativesDir)).entries) {
     if (entry.archived) continue;
     const state = (await readInitiative(entry.dir)).ledgerState?.state;
-    if (state?.status !== 'open') continue;
-    for (const repository of state.repositories.filter((item) => tracksPath(item, checkout.repositoryPath))) {
+    if (!state) continue;
+    for (const repository of state.repositories.filter((item) => tracksPath(item, checkout.repositoryPath) && branches.has(item.branch))) {
       const holder = worktrees.find((item) => item.branch === repository.branch);
       result.push({
         id: entry.id,
         branch: repository.branch,
-        current_task: state.current_task,
         next_action: state.next_action,
         path: holder?.path ?? null,
         kind: holder === undefined ? null : checkoutKind(workspace, checkout.canonical, holder.path),

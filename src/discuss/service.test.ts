@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { makeTempWorkspace, openLedger, writeInitiative } from '../test-helpers.ts';
+import { makeTempWorkspace, ledgerText, writeInitiative } from '../test-helpers.ts';
 import { CLAUDE_PARTICIPANT_TOOLS } from './engines.ts';
 import { attemptFiles, paths } from './runtime.ts';
 import { addInput, discussionResult, discussionStatus, resumeDiscussion, startDiscussion, stopDiscussion, systemServiceEnv, waitDiscussion } from './service.ts';
@@ -177,7 +177,7 @@ test('every participant receives the owning init context and the same snapshot',
   const { fakes } = await setup(t);
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
-  await writeInitiative(ws, 'app/feature', { ledger: openLedger([], { body: '\n## Working state\n\nKeep the API stable.\n' }) });
+  await writeInitiative(ws, 'app/feature', { ledger: ledgerText([], { body: '\n## Working state\n\nKeep the API stable.\n' }) });
   const service = systemServiceEnv(ws.root, fakes.env);
   await writeFile(path.join(ws.root, 'brief.md'), 'Review the plan.\n');
   const started = await startDiscussion(service, { briefFile: 'brief.md', init: 'feature', targets: [] });

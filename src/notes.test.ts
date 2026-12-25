@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { readInitiative } from './artifacts.ts';
 import { addNote, listNotes, readNotes, resolveNote } from './notes.ts';
-import { git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
+import { git, makeCheckout, makeTempWorkspace, ledgerText, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 
 test('notes go to the init owning the file branch, in any checkout, with repository-qualified references', async (t) => {
@@ -14,7 +14,7 @@ test('notes go to the init owning the file branch, in any checkout, with reposit
   const worktree = path.join(ws.root, '.worktrees', 'audio', 'app', 'nav');
   await git(app, 'worktree', 'add', '-q', '-b', 'nav', worktree);
   await writeFile(path.join(worktree, 'nav.ts'), 'one\ntwo\nthree\n');
-  const dir = await writeInitiative(ws, 'audio/nav', { ledger: openLedger([{ path: 'audio/app', branch: 'nav' }]) });
+  const dir = await writeInitiative(ws, 'audio/nav', { ledger: ledgerText([{ path: 'audio/app', branch: 'nav' }]) });
   const workspace = await loadWorkspace({ cwd: ws.root });
   const context = { workspace, cwd: worktree };
 
@@ -45,8 +45,8 @@ test('notes on unowned branches need an explicit init, and invalid input changes
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
   const app = await makeCheckout(ws, 'app', 'loose');
-  const dir = await writeInitiative(ws, 'target', { ledger: openLedger() });
-  await writeInitiative(ws, 'other', { ledger: openLedger() });
+  const dir = await writeInitiative(ws, 'target', { ledger: ledgerText() });
+  await writeInitiative(ws, 'other', { ledger: ledgerText() });
   const workspace = await loadWorkspace({ cwd: ws.root });
   const context = { workspace, cwd: app };
 

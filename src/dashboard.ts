@@ -7,12 +7,11 @@ import { listInitiatives } from './discovery.ts';
 import { GrindError } from './errors.ts';
 import { formatSwitch } from './format.ts';
 import { createInspectCache, inspectInitiative } from './inspect.ts';
-import { isLane, type Lane } from './ledger.ts';
 import { readMemories } from './memories.ts';
 import { tracksPath } from './resolve.ts';
 import type { Workspace } from './workspace.ts';
 import { switchCommand } from './worktree.ts';
-import { createSingleFileCommand, moveLaneCommand, updateInitCommand } from './writes.ts';
+import { updateInitCommand } from './writes.ts';
 import { dashboardHtml, dashboardScript } from './dashboard-view.ts';
 
 export function directoryCommand(directory: string, platform: NodeJS.Platform = process.platform): string {
@@ -50,14 +49,11 @@ export async function dashboardData(workspace: Workspace) {
     const scope = scopeFromId(entry.id, entry.archived);
     try {
       const inspection = await inspectInitiative(workspace, entry, undefined, inspectCache);
-      const lane = inspection.state?.lane ?? (entry.archived ? 'done' : null);
       const refs = inspection.state?.refs ?? [];
       const memories = inspection.state?.memories ?? [];
       const memoryRow = !entry.archived && inspection.state && memories.length > 0
         ? {
             id: entry.id,
-            lane: inspection.state.lane,
-            status: inspection.state.status,
             updatedAt: inspection.state.updated_at,
             memories,
           }
@@ -73,12 +69,9 @@ export async function dashboardData(workspace: Workspace) {
           command: directoryCommand(openDir),
           archived: entry.archived,
           roadmap: inspection.roadmap,
-          status: inspection.state?.status ?? null,
-          lane,
           refs,
           memories,
           updatedAt: inspection.state?.updated_at ?? null,
-          task: inspection.state?.current_task ?? null,
           next: inspection.state?.next_action ?? null,
           result: inspection.state?.result ?? null,
           diagnostics: inspection.diagnostics,
@@ -87,7 +80,6 @@ export async function dashboardData(workspace: Workspace) {
             directory: observed.path ?? observed.canonical,
             command: observed.path === null ? null : directoryCommand(observed.path),
             branch: recorded.branch,
-            pullRequest: recorded.pull_request,
             location: observed.kind,
             changes: observed.changedFiles.length,
             available: observed.repository,
@@ -105,12 +97,9 @@ export async function dashboardData(workspace: Workspace) {
           directory: entry.dir,
           command: directoryCommand(openDir),
           archived: entry.archived,
-          status: null,
-          lane: entry.archived ? 'done' : null,
           refs: [],
           memories: [],
           updatedAt: null,
-          task: null,
           next: null,
           result: null,
           roadmap: null,
@@ -122,7 +111,7 @@ export async function dashboardData(workspace: Workspace) {
   });
 
   const initiatives = rows.map((row) => row.initiative);
-  const initMemoryRows: Array<{ id: string; lane: Lane; status: 'open' | 'closed' | null; updatedAt: string | null; memories: string[] }> = [];
+  const initMemoryRows: Array<{ id: string; updatedAt: string | null; memories: string[] }> = [];
   for (const row of rows) {
     if (row.memoryRow) initMemoryRows.push(row.memoryRow);
   }
@@ -182,16 +171,16 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   }
 }
 
-/** Brings an open init's branch into the canonical checkout of one of its recorded repositories. */
+/** Brings an init's branch into the canonical checkout of one of its recorded repositories. */
 async function switchFromDashboard(workspace: Workspace, input: Record<string, unknown> | null, switcher: Switcher) {
   if (!input || typeof input['id'] !== 'string' || typeof input['repository'] !== 'string' || (input['force'] !== undefined && typeof input['force'] !== 'boolean')) {
     return { status: 400, body: { error: 'Choose a valid init and repository.' } };
   }
   const entry = (await listInitiatives(workspace.initiativesDir)).entries.find((item) => item.id === input['id']);
   const inspection = entry === undefined || entry.archived ? null : await inspectInitiative(workspace, entry);
-  const recorded = inspection?.state?.status === 'open' ? inspection.repositories.find((item) => tracksPath(item.recorded, input['repository'] as string)) : undefined;
+  const recorded = inspection?.repositories.find((item) => tracksPath(item.recorded, input['repository'] as string));
   if (entry === undefined || recorded === undefined) {
-    return { status: 404, body: { error: 'That init no longer tracks this repository as open work. Refresh and try again.' } };
+    return { status: 404, body: { error: 'That init no longer tracks this repository. Refresh and try again.' } };
   }
   try {
     const result = await switcher({ workspace, cwd: path.resolve(workspace.root, recorded.recorded.path) }, entry.id, { force: input['force'] === true });
@@ -200,57 +189,6 @@ async function switchFromDashboard(workspace: Workspace, input: Record<string, u
     if (!(error instanceof GrindError)) throw error;
     const details = error.details as { recent?: unknown } | undefined;
     return { status: 409, body: { error: error.message, code: error.code, canForce: error.code === 'SWITCH_BLOCKED' && Array.isArray(details?.recent) } };
-  }
-}
-
-async function moveFromDashboard(workspace: Workspace, input: Record<string, unknown> | null) {
-  if (!input || typeof input['id'] !== 'string' || !isLane(input['lane'])) {
-    return { status: 400, body: { error: 'Provide a valid init id and lane (desk, parked, or done).' } };
-  }
-  try {
-    const result = await moveLaneCommand({ workspace, cwd: workspace.root }, input['id'], input['lane']);
-    return { status: 200, body: result };
-  } catch (error) {
-    if (error instanceof GrindError) {
-      const status = error.code === 'INITIATIVE_NOT_FOUND' ? 404 : error.code === 'USAGE' || error.code === 'PATH_ESCAPE' ? 400 : 409;
-      return { status, body: { error: error.message, code: error.code } };
-    }
-    throw error;
-  }
-}
-
-async function createFromDashboard(workspace: Workspace, input: Record<string, unknown> | null) {
-  if (!input || typeof input['name'] !== 'string' || !input['name'].trim()) {
-    return { status: 400, body: { error: 'Provide a nonempty card name.' } };
-  }
-  const lane = input['lane'] ?? 'desk';
-  if (!isLane(lane)) {
-    return { status: 400, body: { error: 'Lane must be desk, parked, or done.' } };
-  }
-  const scope = typeof input['scope'] === 'string' ? input['scope'] : undefined;
-  const refs = Array.isArray(input['refs']) && input['refs'].every((r) => typeof r === 'string') ? input['refs'] as string[] : undefined;
-  const memories = Array.isArray(input['memories']) && input['memories'].every((m) => typeof m === 'string') ? input['memories'] as string[] : undefined;
-  const nextAction = typeof input['nextAction'] === 'string' ? input['nextAction'] : undefined;
-  try {
-    const result = await createSingleFileCommand(
-      { workspace, cwd: workspace.root },
-      input['name'].trim(),
-      {
-        ...(scope !== undefined ? { scope } : {}),
-        lane,
-        ...(refs !== undefined ? { refs } : {}),
-        ...(memories !== undefined ? { memories } : {}),
-        ...(nextAction !== undefined ? { nextAction } : {}),
-        commit: true,
-      },
-    );
-    return { status: 200, body: result };
-  } catch (error) {
-    if (error instanceof GrindError) {
-      const status = error.code === 'INITIATIVE_EXISTS' ? 409 : 400;
-      return { status, body: { error: error.message, code: error.code } };
-    }
-    throw error;
   }
 }
 
@@ -278,7 +216,7 @@ async function updateFromDashboard(workspace: Workspace, input: Record<string, u
 export async function serveDashboard(workspace: Workspace, launch: OpenEditor = openEditor, switcher: Switcher = switchCommand) {
   const prefix = `/${randomBytes(24).toString('hex')}/`;
   const nonce = randomBytes(18).toString('base64');
-  const postRoutes = new Set([`${prefix}open`, `${prefix}switch`, `${prefix}move`, `${prefix}create`, `${prefix}update`]);
+  const postRoutes = new Set([`${prefix}open`, `${prefix}switch`, `${prefix}update`]);
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -305,16 +243,6 @@ export async function serveDashboard(workspace: Workspace, launch: OpenEditor = 
         }
         if (request.url === `${prefix}switch`) {
           const result = await switchFromDashboard(workspace, input, switcher);
-          response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
-          return;
-        }
-        if (request.url === `${prefix}move`) {
-          const result = await moveFromDashboard(workspace, input);
-          response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
-          return;
-        }
-        if (request.url === `${prefix}create`) {
-          const result = await createFromDashboard(workspace, input);
           response.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
           return;
         }

@@ -1,7 +1,7 @@
 # Install Grind
 
-Node.js 24 or later and Git are required. This build provides `create`, `list`,
-`status`, `context`, `worktree`, `switch`, `note`, `save`, `close`, and `archive`
+Node.js 24 or later and Git are required. This build provides `log`, `list`,
+`status`, `context`, `worktree`, `switch`, `note`, `save`, and `archive`
 through shared Codex and Claude Code skills, plus a local dashboard. Init and doctor belong to later
 releases.
 
@@ -109,19 +109,17 @@ Pass `--workspace <directory>` when running outside the boundary. Keep private
 initiative state out of the implementation repository.
 
 ```sh
-grind create outcome --scope app
+grind log 'Started on the outcome'   # inside app: creates scratch/<branch> if needed
 grind status app/outcome
 grind context app/outcome
 grind worktree app/outcome --repo app
 grind note add app/src/main.ts 10 12 'Extract this'
 grind switch app/outcome   # run inside app: bring it into the canonical checkout
 grind save app/outcome --message 'outcome: clarify intent'
-grind close app/outcome --outcome delivered --result 'release/v1' --notes handled
 grind archive app/outcome
 ```
 
-Scope selects an existing workspace folder and does not infer repository tracking
-or branch ownership. Populate repository tracking only for checkouts and branches
+Populate repository tracking only for checkouts and branches
 established as initiative work, following [Creating an initiative](protocol.md#creating-an-initiative).
 An observed current branch alone does not establish ownership. All commands support
 `--json` and `--workspace`.
@@ -160,8 +158,8 @@ Open the printed URL in a browser. The process serves on `127.0.0.1` with an
 available port; Ctrl-C stops it. `--json` emits the URL in the normal success
 envelope for tools. The dashboard does not automatically open a browser.
 
-The overview shows open, closed, and archived initiatives, current work, recorded
-branches, and observed checkout state. Use the status filters or search, and click
+The overview shows initiatives, their next actions, recorded branches, and observed
+checkout state, with a toggle for archived ones. Use the scope filter or search, and click
 Refresh to reread local files. Invalid records and unavailable checkouts remain
 visible with diagnostics.
 
@@ -171,29 +169,27 @@ for POSIX shells such as zsh and bash, or for PowerShell on Windows. Copying doe
 branch. Missing checkouts have disabled buttons; if clipboard access fails, the
 command appears as selectable text for manual copying.
 
-The server only reads local records and Git state. It uses a random URL for each
-run and does not accept mutations or serve arbitrary files. Keep it running while
+The server reads local records and Git state. From the page you can edit an init's next
+action, switch a checkout, and open a record in an editor; it accepts no other change
+and serves no arbitrary files. It uses a random URL for each run. Keep it running while
 using the page; refreshing after shutdown requires restarting the command and
 opening its new URL.
 
 ## Initiative root metadata
 
-An initiative's `intent.md` must declare:
+Grind finds an init by its root marker: `type: Init` with `grind.root: true` on a single
+file, or `type: Initiative Ledger` on a folder's `ledger.md`. A folder with an
+`intent.md` needs `type: Intent` and `grind.root: true` there; without the marker the
+folder is not an init. Nested roots are invalid. Read-only commands never migrate
+records.
 
-```yaml
----
-type: Intent
-grind:
-  root: true
----
-```
-
-`create` supplies this metadata. Grind 0.4.0 requires it, so records created by
-earlier versions need this migration. For existing records, change `type: Initiative Intent`
-to `type: Intent` and add `root: true` under `grind`, preserving other metadata and
-content. Migrate archived initiative intents too. Unmarked intents no longer establish
-initiative boundaries; optional supporting intents use `type: Intent` without the
-root marker. Nested roots are invalid. Read-only commands never migrate records.
+Version 0.11 removed `status`, `lane`, `phase`, `current_task`, `resume`, `closed`,
+`need_verify`, `verified` and `repositories[].pull_request`. Grind ignores them where
+they remain. Run `grind migrate-schema --dry-run`, then `grind migrate-schema`, review
+the diff in the state repository, and commit it with `git`. `grind save` would restart the
+60 idle days that archiving requires. An init with a `closed` block gets a last log
+entry such as `- 2026-10-01 Closed as delivered.`, which
+[archiving](protocol.md#archiving) accepts as finished.
 
 ## Recovery
 
@@ -201,21 +197,17 @@ root marker. Nested roots are invalid. Read-only commands never migrate records.
   Verify that owner has exited before manually removing the lock directory. Locks
   live in the Git common directory and cover linked state-repository worktrees.
   They coordinate Grind writers, not arbitrary Git/editor processes.
-- `INITIATIVE_EXISTS` or incomplete creation: inspect the destination and preserve
-  its contents. Creation never overwrites it or claims a partial result succeeded.
 - `INDEX_NOT_CLEAN`: inspect the entire state repository's staged changes. Finish
   or otherwise resolve that staging intentionally, then retry. Grind does not reset it.
 - `COMMIT_FAILED`: prepared files and staged changes remain. Fix the hook, author,
-  signing, or other reported failure, then retry the same lifecycle command when
-  a journal is pending. Never blindly reset unrelated work.
+  signing, or other reported failure, then retry the same command. A failed `log`
+  leaves nothing behind. Never blindly reset unrelated work.
 - `ARTIFACT_INVALID`: repair the reported record or link; save does not normalize it.
-- `START_BLOCKED`: follow the reported preflight blocker. Grind does not stash,
-  commit, discard, merge, or delete application work to make a switch possible.
-- `OPERATION_PENDING`: use status to inspect the operation, then rerun start for the
-  same target or the original close/archive command. Completed steps remain in place.
+- `OPERATION_PENDING`: use status to inspect the operation, then rerun the original
+  archive command. Completed steps remain in place.
 - `REPOSITORY_LOCKED`: verify the recorded owner has exited before removing the lock.
   Age alone is not evidence that a lock is abandoned.
-- `ARCHIVE_BLOCKED`: retain the closed initiative until it is old enough, every
-  owned branch is absent from all linked worktrees, and all notes are resolved.
+- `ARCHIVE_BLOCKED`: leave the initiative where it is; the message names what is
+  missing. See [archiving](protocol.md#archiving).
 
 The CLI never pushes. Unresolved or ambiguous context requests report a usable error.

@@ -9,7 +9,7 @@ import type { Workspace } from './workspace.ts';
 export interface OperationRecord {
   version: 1;
   id: string;
-  kind: 'close' | 'archive';
+  kind: 'archive';
   target: string;
   createdAt: string;
   updatedAt: string;
@@ -39,7 +39,7 @@ function parseOperation(value: unknown, file: string): OperationRecord {
   if (
     record['version'] !== 1 ||
     typeof record['id'] !== 'string' ||
-    !['close', 'archive'].includes(record['kind'] as string) ||
+    record['kind'] !== 'archive' ||
     typeof record['target'] !== 'string' ||
     typeof record['createdAt'] !== 'string' ||
     typeof record['updatedAt'] !== 'string' ||
@@ -51,7 +51,7 @@ function parseOperation(value: unknown, file: string): OperationRecord {
   return {
     version: 1,
     id: record['id'] as string,
-    kind: record['kind'] as OperationRecord['kind'],
+    kind: 'archive',
     target: record['target'] as string,
     createdAt: record['createdAt'] as string,
     updatedAt: record['updatedAt'] as string,
@@ -79,6 +79,8 @@ export async function readPendingOperations(workspace: Workspace): Promise<Array
     } catch (error) {
       throw new GrindError('OPERATION_INVALID', `Cannot read operation journal ${file}: ${(error as Error).message}`, { path: file });
     }
+    // Older releases wrote journals of kind `close`, which no command can resume.
+    if ((parsed as { kind?: unknown } | null)?.kind === 'close') continue;
     operations.push({ ...parseOperation(parsed, file), path: file });
   }
   return operations;
@@ -100,19 +102,15 @@ export async function assertNoPendingOperation(workspace: Workspace, initiative?
   if (blocking.length > 0) {
     throw new GrindError(
       'OPERATION_PENDING',
-      `A lifecycle operation is pending for ${blocking.map((operation) => operation.target).join(', ')}; retry its original close or archive command before changing initiative state`,
+      `A lifecycle operation is pending for ${blocking.map((operation) => operation.target).join(', ')}; retry its archive command before changing initiative state`,
       { operations: blocking.map(({ path: file, ...operation }) => ({ ...operation, path: file })) },
     );
   }
 }
 
-export function newLifecycleOperation(
-  kind: OperationRecord['kind'],
-  target: string,
-  details: Record<string, string>,
-): OperationRecord {
+export function newArchiveOperation(target: string, details: Record<string, string>): OperationRecord {
   const now = new Date().toISOString();
-  return { version: 1, id: randomUUID(), kind, target, createdAt: now, updatedAt: now, step: 'planned', details };
+  return { version: 1, id: randomUUID(), kind: 'archive', target, createdAt: now, updatedAt: now, step: 'planned', details };
 }
 
 export function updateOperation(operation: OperationRecord, step: string): OperationRecord {

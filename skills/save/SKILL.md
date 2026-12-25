@@ -1,38 +1,47 @@
 ---
 name: save
-description: Prepare and persist a resumable Grind init (initiative) checkpoint after meaningful work or on explicit request. Use for initiative records, not automatic commits of application code.
+description: Record progress on a Grind init (initiative) by appending to its log, and commit edits to its files. Use after meaningful work or on explicit request. For initiative records, not automatic commits of application code.
 ---
 
-Read [checkpoint preparation](../../docs/protocol/checkpoints.md). Inspect current repository state and
-validation evidence. Rewrite current state, remove superseded observations and
-duplicate history, and retain relevant verification references and open questions.
-Reconcile frontmatter, working state, and verification as one checkpoint; identify
-which revision each retained result covers. Record branches, not where they are
-checked out; for a pull request stack, record its current top branch. Check
-relevant external facts when they change, and label unavailable verification. Apply the protocol's evidence retention
-rules even when another workflow supplies the checkpoint requirements.
-Preserve lifecycle recovery records; leave `grind.updated_at` alone, because save
-sets it to the time of the save. Record a concrete candidate
-next task, not routine workflow instructions;
-update other artifacts only when their corresponding facts changed. Preserve
-Reference snapshots and follow the protocol’s [Reference documents](../../docs/protocol/artifacts.md#reference-documents) for
-corrections or successors. Keep artifact content paths workspace-relative. Reading context alone earns no checkpoint.
+Read [checkpoints](../../docs/protocol/checkpoints.md). Resolve the plugin root from
+this SKILL.md and add `--workspace <directory>` when needed. Reading context alone earns
+no entry.
 
-Resolve the plugin root from this SKILL.md and run
-`node <plugin-root>/scripts/grind.mjs save [initiative] --message <checkpoint> --json`,
-with `--workspace <directory>` if needed (works on both single-file and folder inits).
-Report the returned commit or no-op. When a session settles durable architectural
-decisions, constraints, or operational findings that outlive the current card, fold
-a concise summary into the relevant `memories/<topic>.md` note and keep the init
-itself thin and current-state-first.
-When another session already owns `ledger.md` or left uncommitted work in the init
-folder, use `grind contribute [initiative] --title <title>` instead of editing
-`ledger.md` or staging unrelated files. When compacting pending `updates/*.md`
-contributions into `ledger.md`, remove only the specific files reconciled.
+## Log what happened
+
+Run `node <plugin-root>/scripts/grind.mjs log [<init>|.] '<text>' --json` in the checkout
+where the work happened, or with `-` to read the text from standard input. It appends a
+dated entry stamped with the branch and commit, and commits it. This is the usual way
+to record progress and needs no save.
+
+Say what was done, found or decided and why, and what remains unverified or undone.
+Do not rewrite earlier entries; log a correction. `INITIATIVE_AMBIGUOUS` means several
+inits record this branch: name the one you mean.
+
+## Save edits
+
+When you edit an init's files, commit them with
+`node <plugin-root>/scripts/grind.mjs save [initiative] --message <checkpoint> --json`.
+It works on both single-file and folder inits, and reports a commit or a no-op.
+
+- Update `next_action` and any undated working state to what is true now. Do not record
+  pull request or CI state there, nor where a branch is checked out. For a pull request
+  stack, record its current top branch.
+- Leave `grind.updated_at` alone; log and save set it.
+- Update other artifacts only when their facts changed. Preserve Reference snapshots and
+  follow [Reference documents](../../docs/protocol/artifacts.md#reference-documents) for
+  corrections. Keep artifact paths workspace-relative.
+
+Fold durable decisions, constraints and operational findings into the relevant
+`memories/<topic>.md` note rather than keeping them only in the log.
+
+When another session is editing the init's files, use `log` or
+`grind contribute [initiative] --title <title>` instead of editing them. When
+incorporating pending `updates/*.md` contributions, remove only the files reconciled.
+
 Newly added or modified binary/media files are blocked by default; pass `--allow-blobs`
-only when retention is justified by the protocol.
-Do not stage unrelated work, reset an index, push, or retry failed commits blindly.
-A failed commit preserves staged changes: inspect and resolve that state before
-retrying. A pending lifecycle journal must be resumed with its original close or archive
-command before saving. Verify a lock owner has exited before removing its
+only when retention is justified by the protocol. Do not stage unrelated work, reset an
+index, push, or retry failed commits blindly. A failed `save` preserves staged changes:
+inspect and resolve that state before retrying. A pending archive must be resumed with
+its original command before saving. Verify a lock owner has exited before removing its
 lock directory.

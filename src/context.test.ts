@@ -6,7 +6,7 @@ import { contextCommand, formatContext } from './context.ts';
 import { markdownSection } from './context-markdown.ts';
 import { loadWorkspace } from './workspace.ts';
 import { addNote } from './notes.ts';
-import { makeTempWorkspace, writeInitiative, makeCheckout, openLedger, git } from './test-helpers.ts';
+import { makeTempWorkspace, writeInitiative, makeCheckout, ledgerText, git } from './test-helpers.ts';
 
 test('section boundaries preserve prose and ignore fenced headings, including duplicate Unicode slugs', () => {
   const body = '# Root\r\n\r\n## Héllo!\r\none\r\n```md\r\n## fake\r\n```\r\n### Child\r\ntwo\r\n## Héllo!\r\nthree\r\n## End\r\n';
@@ -18,10 +18,10 @@ test('section boundaries preserve prose and ignore fenced headings, including du
 test('context preserves sources, deduplicates required reads, inspects foreign invoking checkout without mutations', async t => {
   const ws = await makeTempWorkspace(); t.after(ws.cleanup);
   const app = await makeCheckout(ws, 'app');
-  await writeInitiative(ws, 'other', { ledger: openLedger([{ path: 'app', branch: 'main' }]) });
+  await writeInitiative(ws, 'other', { ledger: ledgerText([{ path: 'app', branch: 'main' }]) });
   const dir = await writeInitiative(ws, 'selected', {
     index: '# Index\n\n## Read on every context load\n- [Intent](intent.md)\n- [Rule](rules.md#h%C3%A9llo)\n- [Again](rules.md#h%C3%A9llo)\n\n## Later\n- [Optional](rules.md#absent)\n',
-    ledger: openLedger([], { body: '\nExact checkpoint.\n' }),
+    ledger: ledgerText([], { body: '\nExact checkpoint.\n' }),
     files: { 'rules.md': '---\ntype: Specification\n---\n## Héllo\nKeep me.\n## Other\nOmit me.\n' },
   });
   const before = await git(ws.stateGitRoot, 'status', '--porcelain');
@@ -83,7 +83,7 @@ test('context reports where branches live, missing repositories, and review note
   const worktree = path.join(ws.root, '.worktrees', 'app', 'work');
   await git(app, 'worktree', 'add', '-q', '-b', 'feature', worktree);
   const head = await git(worktree, 'rev-parse', 'HEAD');
-  await writeInitiative(ws, 'work', { ledger: openLedger([{ path: 'app', branch: 'feature' }, { path: 'missing', branch: 'main' }]) });
+  await writeInitiative(ws, 'work', { ledger: ledgerText([{ path: 'app', branch: 'feature' }, { path: 'missing', branch: 'main' }]) });
   const workspace = await loadWorkspace({ cwd: app });
   await addNote({ workspace, cwd: worktree }, { file: 'README.md', start: 1, end: 1, comment: 'Inspect' });
   const result = await contextCommand({ workspace, cwd: app }, 'work');
@@ -111,7 +111,7 @@ test('context discovers an init from its tracked linked worktree', async t => {
   const app = await makeCheckout(ws, 'app');
   const worktree = path.join(ws.root, 'worktrees', 'feature');
   await git(app, 'worktree', 'add', '-b', 'feature', worktree);
-  await writeInitiative(ws, 'work', { ledger: openLedger([{ path: 'app', branch: 'feature', checkout: 'worktrees/feature' }]) });
+  await writeInitiative(ws, 'work', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
   const input = { workspace: await loadWorkspace({ cwd: worktree }), cwd: worktree };
   const result = await contextCommand(input);
   assert.equal(result.id, 'work');

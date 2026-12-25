@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Assess an idea, bug, or request against Grind inits, workspace memories, and external issue trackers (GitHub Issues, JIRA), then propose where it belongs — an existing or new ticket/issue, a local Desk or Parked init, a memory link, or a combination — and apply only what the user confirms. Use when capturing or routing work before choosing its home.
+description: Assess an idea, bug, or request against Grind inits, workspace memories, and external issue trackers (GitHub Issues, JIRA), then propose where it belongs — an existing or new ticket/issue, a local init, a memory link, or a combination — and apply only what the user confirms. Use when capturing or routing work before choosing its home.
 ---
 
 Read [creation](../../docs/protocol/create.md),
@@ -20,14 +20,14 @@ association does not select the owner.
 Resolve the plugin root from this SKILL.md (Node.js 24+ and Git are required). Check
 both local Grind state and the project's external tracker before proposing placement:
 
-1. **Local Desk, Parked inits, and Memories:**
+1. **Local inits and memories:**
    - Run `node <plugin-root>/scripts/grind.mjs list [scope] --workspace <directory> --json`
-     to inspect active (`desk`) and `parked` inits, including their recorded `refs` and
-     linked `memories`. Include cross-repository inits outside the scope folder when
+     to inspect inits, including their recorded `refs`, linked `memories` and `updated_at`;
+     one that has been quiet for weeks may be finished. Include cross-repository inits outside the scope folder when
      their outcomes may cover the request.
    - Run `node <plugin-root>/scripts/grind.mjs memory search <query> --workspace <directory> --json`
      (or `memory list --json`) to find domain memories, settled decisions, and computed
-     backlinks to past or active inits in that area.
+     backlinks to inits in that area.
    - Use the [context workflow](../context/SKILL.md) for plausible local candidates to
      verify scope and constraints.
 
@@ -52,11 +52,11 @@ worktrees, or modifying code).
 - When an init is already mid-flight (especially in another session or an active
   autonomous run), prefer a separate follow-up ticket or init rather than expanding
   live execution scope.
-- Do not create a local init merely to park a distant idea: if the project uses
-  GitHub Issues or JIRA, keep unstarted backlog items in the external tracker and
-  create a local Desk card only when the work is near-term or active.
-- Conversely, do not force an external ticket when the work is exploratory, personal,
-  or has no tracker home; a local single-file init or memory note is sufficient.
+- An init is a log of work that is happening, not a place to park an idea. Ask: does it
+  need to stay true (a memory), is it what happened (an init's log), or should someone
+  pick it up (a ticket)?
+- Do not force an external ticket when the work is exploratory, personal, or has no
+  tracker home; a single-file init or memory note is sufficient.
 - For trivial work that needs neither a ticket nor an init, say so and let the user
   decide.
 
@@ -69,9 +69,9 @@ for user confirmation:
    - Reuse or comment on an existing ticket/issue (naming its key/URL),
    - Create a new ticket/issue (naming the exact project/repo, proposed title, and summary), or
    - No external ticket needed.
-2. **Local Grind (Desk, Parked, and Memories):**
-   - Update an existing Desk/Parked init (and attach any found `refs:` or `memories:`),
-   - Create a new lightweight single-file init (`desk` or `parked`, with `refs:`, linked `memories:`, and `next_action`) — or a folder init only if it already warrants separate specs/plans,
+2. **Local Grind (inits and memories):**
+   - Log to an existing init (and attach any found `refs:` or `memories:`),
+   - Create a new single-file init (with `refs:`, linked `memories:`, and `next_action`) — or a folder init only if it already warrants separate specs/plans,
    - Keep in external tracker only (no local init yet), or
    - Record a concise note in an existing memory without creating an init.
 
@@ -85,11 +85,10 @@ Inspect the state repository's dirty/staged state first and preserve unrelated w
 
 - **External tracker:** create or update only the confirmed GitHub issue or JIRA
   ticket using the required identity and workspace rules, and capture its key/URL.
-- **New local init:** use the [create workflow](../create/SKILL.md) (preferring
-  `grind create <name> --file` with `--scope`, `--lane`, `--refs`, `--memories`, and
-  `--next` for lightweight cards).
-- **Existing local init:** update its working state, `refs`, or `memories` links,
-  and save with the [save workflow](../save/SKILL.md).
+- **New local init:** use the [create workflow](../create/SKILL.md), with `refs`,
+  `memories` and `next_action` filled in.
+- **Existing local init:** log the request, or update its `refs` or `memories` links,
+  with the [save workflow](../save/SKILL.md).
 - **Memory updates:** update the relevant `memories/<topic>.md` note only when the
   user confirmed capturing durable context there.
 

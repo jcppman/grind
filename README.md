@@ -4,13 +4,11 @@ Grind is a vendor-neutral plugin and CLI for resumable development initiatives.
 It separates shared workflow instructions, private initiative state, and application
 repositories. Repository contents and Git state remain the final authority.
 
-Call an initiative an **init** for short: “create an init for xxx,” “start this
-init,” or “save this init.” Both names select the same workflows. For an explicit
-command, use `/grind:create xxx`.
+Call an initiative an **init** for short. An init is a working log that an agent
+creates, appends to and archives on its own; it has no status for you to maintain.
 
-Read [the operating protocol](docs/protocol.md) for the workflow. Grind will ship
-shared context, triage, coordinate, create, start, save, close, and housekeeping
-skills with Codex and Claude Code plugin manifests. The CLI will own deterministic filesystem and Git mechanics.
+Read [the operating protocol](docs/protocol.md) for the workflow. Shared skills carry
+it out in Codex and Claude Code; the CLI owns deterministic filesystem and Git mechanics.
 
 Initiative artifacts belong in the workspace's configured private state repository,
 not in this implementation repository. Find `grind-workspace.json` by walking
@@ -19,8 +17,8 @@ upward to the nearest enclosing workspace boundary.
 ## Status
 
 Grind provides per-init worktrees, foreground switching of the canonical checkout,
-review notes kept with each init, closure, retention archival, and scoped
-checkpoint saves. The matching
+review notes kept with each init, an append-only log, archival of finished work, and
+scoped checkpoint saves. The matching
 compiled CLI and shared skills run in Codex and Claude Code from the same
 relocatable package.
 
@@ -46,11 +44,11 @@ repository's other inits live. Review notes from `grind note add` go to the init
 owning the file's branch and are committed with it. Batch reviews of Claude replies
 stay private to this machine; see [batch reviews](docs/reviews.md).
 
-Worktrees accumulate under `.worktrees`. `grind close ... --remove-worktrees` removes
-the closed init's linked worktrees after the close, and `grind worktree prune
-[--dry-run] [--idle-days N]` removes finished worktrees that no open init owns
-(merged into the default branch, upstream deleted, or idle for N days, default 14).
-Both remove a worktree only when it is under `.worktrees`, has no uncommitted or
+Worktrees accumulate under `.worktrees`. `grind worktree prune [--dry-run]
+[--idle-days N]` removes finished ones: the branch is merged into the default branch,
+its upstream was deleted, or it has been idle for N days (default 14). A branch that an
+init records is not removed for being idle alone, and a merged one waits N days. Prune
+removes a worktree only when it is under `.worktrees`, has no uncommitted or
 untracked files and no commits missing from a remote, has no merge or rebase in
 progress, and no running process has its working directory inside it (checked with
 `lsof`). Branches are never deleted.
@@ -66,21 +64,36 @@ document's audience and re-describe it from the text and the artifact it describ
 The calling session revises the text until every reader accepts it. Publishing the
 result is a separate step.
 
-## Desk, single-file inits, and memories
+## Working logs and memories
 
-Inits represent active items on your **Desk** (`desk`, `parked`, or `done`), not a rigid delivery oath.
+```sh
+grind log 'Root cause: the retry ignores Retry-After. Fix in review.'
+```
 
-- **Single-file inits**: `grind create <name> --file [--scope <folder>] [--lane desk|parked] [--refs <csv>] [--memories <csv>] [--next <text>]` creates a lightweight `initiatives/<scope>/<name>.md` card alongside legacy folder inits.
-- **Lightweight moves**: `grind move <init> <desk|parked|done>` updates `grind.lane` and commits the init cleanly without heavy closure ceremony. Filter listings with `grind list --lane <desk|parked|done>`.
-- **Mixed memories (`memories/`)**: Lifecycle-free topic and decision notes under `memories/**/*.md`. Forward links (`grind.memories` on inits and `related` / Markdown links between memories) automatically compute symmetric memory links and bi-directional `memory <- init` backlinks. Use `grind memory list [scope]`, `grind memory search <query>`, and `grind memory show <id>`; `grind context <init>` auto-loads linked memories.
+This appends a dated entry, stamped with the repository, branch and commit, to the init
+that owns the current branch, and commits it. If no init owns the branch, it creates
+the single-file init `initiatives/scratch/<branch>.md` first. Name another init with
+`grind log <init> '<text>'`.
+
+- **Two shapes**: an init is one Markdown file, or a folder with a `ledger.md` when it
+  needs specifications or plans. Every command works on both. See
+  [initiative artifacts](docs/protocol/artifacts.md#initiative-artifacts).
+- **Archiving**: `grind archive <init>` moves an init away once it has been idle for 60
+  days and GitHub shows that its branches, pull requests and issues are done. When
+  GitHub cannot tell, the init stays. See [archiving](docs/protocol/lifecycle.md#archiving).
+- **Memories** (`memories/`): topic and decision notes under `memories/**/*.md` that are kept true. Forward links (`grind.memories` on inits and `related` / Markdown links between memories) automatically compute symmetric memory links and `memory <- init` backlinks. Use `grind memory list [scope]`, `grind memory search <query>`, and `grind memory show <id>`; `grind context <init>` loads linked memories.
+
+`grind migrate-schema [--dry-run]` strips the fields that earlier versions stored, such
+as `status`, `lane` and `phase`. An init that was explicitly closed gets one log entry
+that keeps its closure date and outcome; nothing else changes. It leaves its changes
+uncommitted for review. The command is temporary.
 
 ## Dashboard
 
-Run `grind dashboard` and open the printed local URL for the local **Desk & Memory** view:
+Run `grind dashboard` and open the printed local URL:
 
-- **Desk surface**: Shows only cards currently on your `Desk`. Drag a card by its `⋮⋮` handle onto the bottom `Park` / `Done` dock, click `+ New card` to create a single-file init, or click any card to inspect/edit `next_action`, jump to linked memories, switch checkouts, or open in VS Code / WebStorm.
-- **Parked & Done drawer**: Click `Parked & Done` in the header to open a non-modal docked table beside the Desk; drag any row onto the Desk or click `→ Desk`.
-- **Memories tab**: Scannable responsive table of all `memories/` notes with computed bi-directional init backlinks and connected memories.
+- **Inits**: every init, most recently updated first, with search and a scope filter. Open one to edit its `next_action`, follow linked memories, switch checkouts, or open it in VS Code or WebStorm. `Archived` shows the archive.
+- **Memories**: a table of all `memories/` notes with computed init backlinks and connected memories.
 
 Refresh rereads local state; Ctrl-C stops the server.
 
@@ -101,20 +114,19 @@ node dist/cli.js --help
 
 Optional `type: Roadmap` documents describe broader vision and cross-init priorities.
 Give each roadmap a unique `grind.id` within the state directory and reference it
-with `grind.roadmap` on an init’s intent or another document. `roadmap.md` beside a
+with `grind.roadmap` on an init or another document. `roadmap.md` beside a
 project index is the conventional location; IDs continue to resolve after moves.
 See [Roadmaps](docs/protocol.md#roadmaps) for the metadata and discovery contract.
 
 Use `/grind:housekeeping` for a project or roadmap to reconcile milestone
-contributions, init scope, stale checkpoints, and completed work. The skill checks
+contributions, init scope, stale records, and finished work. The skill checks
 delivery evidence and raises unresolved conflicts in intent or priorities with
 the user. Ask for an audit only when you want findings without record changes.
 
 Use `$grind:triage` in Codex or `/grind:triage` in Claude Code to bring up a bug,
-idea, or request without choosing its home first. The skill checks local Desk/Parked
-inits, `memories/`, and external issue trackers (GitHub Issues via `gh` and JIRA when
-configured), then proposes a two-axis placement (external ticket and/or local Desk,
-Parked, or Memory placement) and waits for your confirmation before writing anything.
+idea, or request without choosing its home first. The skill checks local inits, `memories/`, and external issue trackers (GitHub Issues via `gh` and JIRA when
+configured), then proposes a two-axis placement (external ticket and/or local init or
+memory) and waits for your confirmation before writing anything.
 Confirming placement does not itself start implementation.
 
 Use `$grind:coordinate` in Codex or `/grind:coordinate` in Claude Code to add a
@@ -125,12 +137,11 @@ current work. The skill does not send the prompt or start work in another sessio
 ### Batch workspace inspection
 
 `grind inspect [scope] --json` collects recorded state, observed checkouts and heads,
-index-link diagnostics, review-note counts, and pending lifecycle operations without
-fetching or modifying anything. `--open` and `--closed` use the list command's filters;
-unfiltered inspection includes malformed unarchived records. This is a factual snapshot,
+index-link diagnostics, review-note counts, and pending archive operations without
+fetching or modifying anything. It includes malformed unarchived records. This is a factual snapshot,
 not a readiness or completion verdict. Load context to judge the actual outcome.
 
-Add `--remote` to read recorded GitHub PRs once per URL, after verifying the active
+Add `--remote` to read the GitHub PRs of every recorded branch and PR URL, after verifying the active
 identity is `jcppman`. Authentication and access failures remain explicit while local
 inspection continues. PR observations include revisions, checks and review state;
 they do not prove acceptance or integration into the intended final branch. Index

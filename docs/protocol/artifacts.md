@@ -1,10 +1,36 @@
 ## Initiative artifacts
 
-`index.md`, `intent.md`, and one `ledger.md` are required at the initiative root.
-The root `intent.md` declares `type: Intent` and `grind.root: true`; that marker
-identifies the initiative boundary. Nested initiative roots are invalid.
-Specifications and plans may use any filename and split by coherent decision scope. Nested indexes
-organize documents; they do not create nested initiatives.
+An init is one Markdown file, or a folder when it needs supporting documents.
+
+- **Single file**, `<name>.md`, with `type: Init` and `grind.root: true`. This is the
+  default, and what `grind log` creates. Its review notes and contributions sit beside
+  it as `<name>.notes.md` and `<name>.updates/`.
+- **Folder**, `<name>/`, with a `ledger.md` of `type: Initiative Ledger`. `index.md`
+  and `intent.md` are optional. When the folder has an `intent.md`, that file declares
+  `type: Intent` and `grind.root: true`; an intent without the marker makes the folder
+  a supporting document folder, not an init.
+
+Nested initiative roots are invalid. Specifications and plans may use any filename and
+split by coherent decision scope. Nested indexes organize documents; they do not
+create nested initiatives.
+
+### Init fields
+
+The frontmatter of the single file, or of `ledger.md`, holds only what Grind reads.
+Every field is under `grind` and optional:
+
+| Field | Meaning |
+|---|---|
+| `repositories[].path`, `.branch` | Repository and branch the work lives on |
+| `updated_at` | Time of the last `grind log` or `grind save`; do not write it by hand |
+| `next_action` | The next concrete task or open decision |
+| `refs[]` | External tickets, pull requests and issues; use full GitHub URLs so that `grind archive` can check them |
+| `memories[]` | IDs of the notes under `memories/` this work relies on |
+| `roadmap` | ID of the roadmap it contributes to; a folder init with an intent declares it there |
+| `result` | One line on what came out of it |
+
+The init's ID is its path. There is no status, lane, phase or current task, and no
+copy of pull request or CI state: read those from GitHub when you need them.
 
 | Type | Question it answers |
 |---|---|
@@ -16,7 +42,7 @@ organize documents; they do not create nested initiatives.
 
 ### Index and document scope
 
-`index.md` links to authoritative documents and explains each one's scope. It
+An optional `index.md` links to authoritative documents and explains each one's scope. It
 identifies required local Markdown links in list items under the exact level-two
 heading `Read on every context load`. Link to a heading fragment for only that
 section and its subsections, or omit the fragment for the whole document. Intent
@@ -53,21 +79,14 @@ not determine the role of a specification or plan.
 Use standard OKF fields for document metadata: optional `title`, `description`,
 `tags`, `sources`, `generated`, and `verified`. Specifications and plans carry no
 `status` field. Other supporting documents may use `status`.
-Reserve new fields under `grind` for this protocol; external workflows must not invent
+Fields under `grind` belong to this protocol; external workflows must not invent
 completion or delivery fields there. Preserve existing unknown fields during ordinary
 edits; correct or migrate them explicitly when their ownership and meaning are known.
 Move structured facts into frontmatter rather than retaining a second authoritative copy in the body. The ledger owns
-initiative status, phase, current task, next action, and repository tracking;
-other documents must not duplicate those fields.
-
-The ledger also supports optional boolean `grind.need_verify` and `grind.verified`
-fields. Omission means false. These describe the user's local verification of the
-initiative outcome, separately from document-level OKF `verified` metadata and
-from the open/closed lifecycle. See [manual verification](lifecycle.md#manual-verification).
+the next action and repository tracking; other documents must not duplicate those fields.
 
 Keep explanations and durable history in Markdown. Preserve unknown frontmatter
-keys and unrelated content during edits. Existing initiatives need an explicit root marker migration before discovery.
-Other artifacts without frontmatter remain readable during migration; report missing metadata and migrate explicitly,
+keys and unrelated content during edits. Artifacts without frontmatter remain readable; report missing metadata and add it explicitly,
 never during context loading. Malformed optional metadata is diagnostic; malformed
 required Grind state prevents a mutating operation. A save does not normalize
 metadata or imply verification.
@@ -101,7 +120,7 @@ cover later content. Do not invent verification evidence.
 
 ### `intent.md`
 
-Defines the enduring reason for the work:
+Optional. Write one when the reason for the work needs its own agreed statement:
 
 - problem and desired outcome
 - scope and non-goals

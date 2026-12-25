@@ -60,7 +60,6 @@ Receipt does not mean the comments were addressed. Record that separately with
 
 A sent, unresolved batch associated with an init appears in `grind context` as a
 reference: batch id, time, comment count, delivery state and the command that
-prints it. The quotes stay in the local store. Closing with `--notes handled`
-is refused while such batches are unresolved, and they block archival; resolve
-them or close with `--notes parked`. Archival does not move or delete local
+prints it. The quotes stay in the local store. Unresolved batches block
+archival. Archival does not move or delete local
 review data; the batches keep the init id they were sent under.

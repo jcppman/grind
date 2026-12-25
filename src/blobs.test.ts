@@ -4,11 +4,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { LARGE_TEXT_THRESHOLD_BYTES } from './blobs.ts';
 import { contributeCommand } from './contribute.ts';
-import { archiveCommand, closeCommand } from './lifecycle-commands.ts';
-import { readPendingOperations } from './operations.ts';
+import { archiveCommand } from './lifecycle-commands.ts';
 import { loadWorkspace } from './workspace.ts';
 import { saveCommand } from './writes.ts';
-import { closedLedger, commitState, git, makeTempWorkspace, writeInitiative } from './test-helpers.ts';
+import { commitState, daysAgo, fakeGh, git, ledgerText, makeTempWorkspace, writeInitiative } from './test-helpers.ts';
 
 async function setup(t: { after: (fn: () => Promise<void>) => void }) {
   const ws = await makeTempWorkspace({ stateLayout: 'subdir' });
@@ -73,33 +72,13 @@ test('save permits unchanged historical blobs and deleting historical blobs', as
   assert.equal(second.saved, true);
 });
 
-test('close blocks unsaved binary blobs before writing lifecycle journal or mutating ledger', async (t) => {
-  const { ws, context } = await setup(t);
-  const dir = await writeInitiative(ws, 'one');
-  await commitState(ws);
-  const ledgerBefore = await readFile(path.join(dir, 'ledger.md'), 'utf8');
-
-  await writeFile(path.join(dir, 'capture.mp4'), 'binary');
-  await assert.rejects(
-    closeCommand(context, 'one', { outcome: 'abandoned', result: 'dropped', notes: 'handled' }),
-    { code: 'BINARY_ARTIFACT_BLOCKED' },
-  );
-  assert.equal(await git(ws.stateGitRoot, 'diff', '--cached', '--name-only'), '');
-  assert.equal(await readFile(path.join(dir, 'ledger.md'), 'utf8'), ledgerBefore);
-  assert.deepEqual(await readPendingOperations(context.workspace), []);
-
-  // With allowBlobs: true, close proceeds
-  const closed = await closeCommand(context, 'one', { outcome: 'abandoned', result: 'dropped', notes: 'handled', allowBlobs: true });
-  assert.equal(closed.status, 'closed');
-});
-
 test('archive permits pure archive moves of initiatives containing historical blobs', async (t) => {
   const { ws, context } = await setup(t);
-  const dir = await writeInitiative(ws, 'old-init', { ledger: closedLedger() });
+  const dir = await writeInitiative(ws, 'old-init', { ledger: ledgerText([], { updatedAt: daysAgo(61), frontmatter: '  refs: [https://github.com/example/app/issues/7]\n' }) });
   await writeFile(path.join(dir, 'legacy.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]));
   await commitState(ws);
 
-  const archived = await archiveCommand(context, 'old-init');
+  const archived = await archiveCommand(context, 'old-init', fakeGh({ issues: { 7: 'CLOSED' } }));
   assert.equal(archived.archivedId, '_archive/old-init');
 });
 

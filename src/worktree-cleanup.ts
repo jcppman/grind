@@ -6,8 +6,6 @@ import { readInitiative } from './artifacts.ts';
 import { defaultRemote, inProgressOperation, listWorktrees, pruneWorktrees, worktreesRoot } from './checkouts.ts';
 import { listInitiatives } from './discovery.ts';
 import { git, gitChangedFiles } from './git.ts';
-import { branchOwners } from './resolve.ts';
-import { inspectInitiative } from './inspect.ts';
 import { normalizeRepositoryPath, toPosix } from './paths.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -116,32 +114,6 @@ export async function removeWorktreeIfSafe(workspace: Workspace, dir: string, op
   return result.ok ? { removed: true, reasons: [] } : { removed: false, reasons: [`git worktree remove failed: ${result.stderr.trim()}`] };
 }
 
-export interface InitiativeWorktreeRemoval {
-  removed: RemovedWorktree[];
-  skipped: SkippedWorktree[];
-}
-
-/** Removes the safe linked worktrees of the branches that the initiative `id` records. */
-export async function removeInitiativeWorktrees(workspace: Workspace, id: string, initiative: Parameters<typeof inspectInitiative>[1]): Promise<InitiativeWorktreeRemoval> {
-  const result: InitiativeWorktreeRemoval = { removed: [], skipped: [] };
-  const inspection = await inspectInitiative(workspace, initiative);
-  const cwds = await processWorkingDirectories();
-  for (const repository of inspection.repositories) {
-    const { path: checkout, kind } = repository.observed;
-    const entry = { path: checkout ?? '', branch: repository.recorded.branch };
-    if (checkout === null || kind === null) continue;
-    const others = (await branchOwners(workspace, normalizeRepositoryPath(repository.recorded.path), repository.recorded.branch)).filter((owner) => owner.id !== id);
-    if (others.length > 0) {
-      result.skipped.push({ ...entry, reasons: [`branch is also owned by open init ${others.map((owner) => owner.id).join(', ')}`] });
-      continue;
-    }
-    const outcome = await removeWorktreeIfSafe(workspace, checkout, { cwds });
-    if (outcome.removed) result.removed.push(entry);
-    else result.skipped.push({ ...entry, reasons: outcome.reasons });
-  }
-  return result;
-}
-
 export interface PruneCandidate extends RemovedWorktree {
   sizeKb: number;
   reason: string;
@@ -184,15 +156,13 @@ async function scanWorktrees(root: string): Promise<string[]> {
   return found.sort();
 }
 
-async function openInitiativeBranches(workspace: Workspace): Promise<Set<string>> {
+async function initiativeBranches(workspace: Workspace): Promise<Set<string>> {
   const owned = new Set<string>();
   const listing = await listInitiatives(workspace.initiativesDir);
   for (const entry of listing.entries) {
     if (entry.archived) continue;
     const record = await readInitiative(entry.dir);
-    const state = record.ledgerState?.state;
-    if (state?.status !== 'open') continue;
-    for (const repository of state.repositories) owned.add(`${normalizeRepositoryPath(repository.path)}\0${repository.branch}`);
+    for (const repository of record.ledgerState?.state?.repositories ?? []) owned.add(`${normalizeRepositoryPath(repository.path)}\0${repository.branch}`);
   }
   return owned;
 }
@@ -244,8 +214,9 @@ async function sizeKb(dir: string): Promise<number> {
 
 /**
  * Finds, and unless `dryRun` removes, worktrees under the worktree root that no longer
- * hold work: removal-safe, not on a branch of an open init, and either merged (or its
- * upstream deleted) or idle for `idleDays`.
+ * hold work: removal-safe, and either merged (or its upstream deleted) or idle for
+ * `idleDays`. A branch that an init records must have lost its upstream, or be both merged
+ * and idle, because a new branch without commits already looks merged.
  */
 export async function pruneWorktreesCommand(workspace: Workspace, options: PruneOptions): Promise<PruneResult> {
   const idleDays = options.idleDays ?? 14;
@@ -253,7 +224,7 @@ export async function pruneWorktreesCommand(workspace: Workspace, options: Prune
   const root = await realpath(worktreesRoot(workspace)).catch(() => null);
   const result: PruneResult = { dryRun: options.dryRun, idleDays, candidates: [], removed: [], failed: [], skipped: [], totalKb: 0, reclaimedKb: 0 };
   if (root === null) return result;
-  const owned = await openInitiativeBranches(workspace);
+  const owned = await initiativeBranches(workspace);
   const cwds = await processWorkingDirectories();
   const allowedUnpushed = new Map<string, boolean>();
 
@@ -263,15 +234,14 @@ export async function pruneWorktreesCommand(workspace: Workspace, options: Prune
     const entry = { path: dir, branch };
     const worktrees = await listWorktrees(dir).catch(() => []);
     const main = worktrees[0]?.path;
-    if (main !== undefined && branch !== null) {
-      const repositoryPath = toPosix(path.relative(workspace.root, main));
-      if (owned.has(`${normalizeRepositoryPath(repositoryPath)}\0${branch}`)) {
-        result.skipped.push({ ...entry, reasons: ['branch is owned by an open init'] });
-        continue;
-      }
-    }
+    const recorded = main !== undefined && branch !== null
+      && owned.has(`${normalizeRepositoryPath(toPosix(path.relative(workspace.root, main)))}\0${branch}`);
     const merged = await mergedReason(dir, branch);
     const gone = merged === 'upstream branch was deleted';
+    if (recorded && merged === null) {
+      result.skipped.push({ ...entry, reasons: ['branch is recorded by an init and not merged'] });
+      continue;
+    }
     allowedUnpushed.set(dir, gone);
     const check = await worktreeRemovalCheck(workspace, dir, { cwds, allowUnpushed: gone });
     if (!check.removable) {
@@ -281,10 +251,10 @@ export async function pruneWorktreesCommand(workspace: Workspace, options: Prune
     const activity = await lastActivity(dir);
     const idleFor = (now - activity) / DAY_MS;
     let reason: string | null = null;
-    if (merged !== null && idleFor > MERGED_GRACE_DAYS) reason = merged;
-    else if (idleFor > idleDays) reason = `idle for ${Math.floor(idleFor)} days`;
+    if (merged !== null && idleFor > (recorded && !gone ? idleDays : MERGED_GRACE_DAYS)) reason = merged;
+    else if (!recorded && idleFor > idleDays) reason = `idle for ${Math.floor(idleFor)} days`;
     if (reason === null) {
-      result.skipped.push({ ...entry, reasons: [merged === null ? `active within ${idleDays} days and not merged` : 'merged but active within the last day'] });
+      result.skipped.push({ ...entry, reasons: [merged === null ? `active within ${idleDays} days and not merged` : `merged but active within ${recorded && !gone ? idleDays : MERGED_GRACE_DAYS} day(s)`] });
       continue;
     }
     result.candidates.push({ ...entry, sizeKb: await sizeKb(dir), reason });

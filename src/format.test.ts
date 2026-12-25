@@ -10,13 +10,10 @@ test('list separates initiatives and wraps long actions with a hanging indent', 
         id: 'app/one',
         dir: '/workspace/state/initiatives/app/one',
         shape: 'folder',
-        status: 'open',
-        lane: 'desk',
+        malformed: false,
         refs: [],
         memories: [],
         updated_at: '2026-09-17T16:10:00+09:00',
-        phase: 'implementation',
-        current_task: 'Review the pull request',
         next_action: 'Open a draft pull request and verify the reproduction scenario in the shared environment',
         result: null,
         diagnostics: [],
@@ -26,13 +23,10 @@ test('list separates initiatives and wraps long actions with a hanging indent', 
         id: 'app/two',
         dir: '/workspace/state/initiatives/app/two',
         shape: 'folder',
-        status: 'open',
-        lane: 'desk',
+        malformed: false,
         refs: [],
         memories: [],
         updated_at: '2026-09-18T15:04:22+09:00',
-        phase: 'design',
-        current_task: 'Plan milestone 2',
         next_action: 'Begin implementation',
         result: null,
         diagnostics: [],
@@ -41,35 +35,30 @@ test('list separates initiatives and wraps long actions with a hanging indent', 
     diagnostics: [],
   }, { width: 60 });
 
-  assert.equal(output, `2 open initiatives
+  assert.equal(output, `2 initiatives
 
-app/one  [open]
-  Task     Review the pull request
+app/one
   Next     Open a draft pull request and verify the
            reproduction scenario in the shared environment
   Updated  2026-09-17 16:10 +09:00
 
-app/two  [open]
-  Task     Plan milestone 2
+app/two
   Next     Begin implementation
   Updated  2026-09-18 15:04 +09:00`);
   assert.ok(output.split('\n').every((line) => line.length <= 60));
 });
 
-test('human formatting can add restrained status color without affecting plain output', () => {
+test('human formatting can add color without affecting plain output', () => {
   const result = {
     initiatives: [{
       roadmap: null,
       id: 'app/one',
       dir: '/workspace/state/initiatives/app/one',
       shape: 'folder' as const,
-      status: 'open' as const,
-      lane: 'desk' as const,
+        malformed: false,
       refs: [],
       memories: [],
       updated_at: '2026-09-17T16:10:00+09:00',
-      phase: 'implementation',
-      current_task: 'Review',
       next_action: 'Continue',
       result: null,
       diagnostics: [],
@@ -78,15 +67,16 @@ test('human formatting can add restrained status color without affecting plain o
   };
 
   assert.doesNotMatch(formatList(result, { color: false }), /\u001B\[/);
-  assert.match(formatList(result, { color: true }), /\u001B\[32m\[open\]/);
+  assert.match(formatList(result, { color: true }), /\u001B\[36mapp\/one/);
+  assert.match(formatList({ ...result, initiatives: result.initiatives.map((item) => ({ ...item, malformed: true })) }, { color: false }), /^app\/one  \[malformed\]$/m);
 });
 
-test('status reports artifact roles', () => {
+test('status reports artifact roles and what blocks archiving an idle init', () => {
   const output = formatStatus({
     kind: 'initiative',
     resolution: { source: 'argument' },
     pendingOperations: [],
-    archiveEligibility: { eligible: false, closedDays: null, blockers: ['initiative is not closed'] },
+    archive: { idleDays: 61, blockers: ['unresolved review notes remain'] },
     inspection: {
       roadmap: null,
       id: 'app/outcome',
@@ -101,5 +91,6 @@ test('status reports artifact roles', () => {
     },
   });
 
-  assert.match(output, /\n    spec\.md  Specification$/);
+  assert.match(output, /\n    spec\.md  Specification\n/);
+  assert.match(output, /  Archive  unresolved review notes remain$/);
 });

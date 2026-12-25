@@ -18,11 +18,11 @@ import type { Workspace } from './workspace.ts';
 
 export const ENTRY_RULES = [
   'The user’s current request determines the task; the recorded next action is only a candidate.',
-  'Context loading is read-only: do not fetch, create worktrees, switch branches, reopen, handle notes, or save as part of loading.',
+  'Context loading is read-only: do not fetch, create worktrees, switch branches, handle notes, log, or save as part of loading.',
   'Look up the working path with grind worktree before changing code, and again after any pause; never change the branch of the user’s canonical checkout unless asked.',
   'Inspect pending review notes before resuming implementation.',
   'Load the relevant specification and plan before changing behavior.',
-  'Checkpoint meaningful work through the save workflow. Load operation-specific skills when needed.',
+  'Record meaningful work with grind log as you go. Load operation-specific skills when needed.',
 ];
 
 export interface ContextSource {
@@ -133,9 +133,6 @@ export async function contextCommand(context: CommandContext, identifier?: strin
       else diagnostics.push(diagnostic('warning', 'MEMORY_NOT_FOUND', `Linked memory "${memId}" does not exist under memories/`, record.dir));
     }
   }
-  const hasRequiredSources = record.shape === 'file'
-    ? Boolean(intent && inspection.state)
-    : Boolean(intent && ledger && record.index && inspection.state);
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -146,7 +143,7 @@ export async function contextCommand(context: CommandContext, identifier?: strin
     archived: inspection.archived,
     resolution: { source: resolution.source },
     state: inspection.state,
-    complete: hasRequiredSources && !hasErrors(diagnostics),
+    complete: inspection.state !== null && !hasErrors(diagnostics),
     roadmap: inspection.roadmap,
     roadmaps: record.roadmaps,
     memories,
@@ -157,13 +154,12 @@ export async function contextCommand(context: CommandContext, identifier?: strin
 
 export type ContextResult = Awaited<ReturnType<typeof contextCommand>>;
 
-function renderSource(doc: ContextSource | null): string {
-  if (!doc) return 'Missing required source.';
+function renderSource(doc: ContextSource): string {
   return `Source: ${doc.path}${doc.fragment === null ? '' : `#${doc.fragment}`}\nMetadata: ${JSON.stringify(doc.metadata)}\n\n${doc.body}`;
 }
 
 function renderMemoryContext(mem: MemoryEntry): string {
-  const siblings = mem.linkedInits.map((i) => `[${i.lane}] ${i.id}`).join(', ');
+  const siblings = mem.linkedInits.map((i) => i.id).join(', ');
   const related = mem.connectedMemories.join(', ');
   return `Memory: ${mem.id} (${mem.path})\nTitle: ${mem.title}\nLinked inits: ${siblings || '(none)'}\nConnected memories: ${related || '(none)'}\n\n${mem.body.trim()}`;
 }
@@ -171,13 +167,13 @@ function renderMemoryContext(mem: MemoryEntry): string {
 export function formatContext(result: ContextResult): string {
   return [
     `# Init context: ${result.id}`,
-    `Location: ${result.dir}\nWorkspace: ${result.workspace}\nStatus: ${result.state?.status ?? 'malformed'} (lane: ${result.state?.lane ?? 'unknown'})${result.archived ? ' (archived)' : ''}\nResolved via: ${result.resolution.source}\nCaptured: ${result.generatedAt}\nComplete: ${result.complete ? 'yes' : 'NO — resolve diagnostics before substantive work'}`,
-    '## Purpose and constraints', renderSource(result.intent), ...result.constraints.map(renderSource),
+    `Location: ${result.dir}\nWorkspace: ${result.workspace}\nUpdated: ${result.state === null ? 'malformed ledger' : result.state.updated_at ?? 'never'}${result.archived ? ' (archived, read-only)' : ''}\nNext action: ${result.state?.next_action ?? 'none recorded'}\nResolved via: ${result.resolution.source}\nCaptured: ${result.generatedAt}\nComplete: ${result.complete ? 'yes' : 'NO — resolve diagnostics before substantive work'}`,
+    ...(result.intent || result.constraints.length > 0 ? ['## Purpose and constraints'] : []), ...[result.intent, ...result.constraints].filter(doc => doc !== null).map(renderSource),
     ...(result.memories.length > 0
       ? [`## Linked memories (${result.memories.length})`, ...result.memories.map(renderMemoryContext)]
       : []),
     '## Roadmaps (planning context)', ...result.roadmaps.map(doc => renderSource({ ...doc, fragment: null })),
-    ...(result.shape === 'file' ? [] : ['## Current checkpoint', renderSource(result.ledger)]),
+    ...(result.shape === 'file' || !result.ledger ? [] : ['## Ledger', renderSource(result.ledger)]),
     ...(result.contributions.length > 0
       ? [`## Pending contributions (${result.contributions.length})`, ...result.contributions.map(renderSource)]
       : []),

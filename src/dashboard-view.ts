@@ -4,12 +4,10 @@ export function dashboardHtml(nonce: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Grind — Desk &amp; Memory</title>
+<title>Grind — Inits &amp; Memory</title>
 <style nonce="${nonce}">
 :root {
   --bg: #f1f3ee;
-  --desk-surface: #e7ebe3;
-  --desk-surface-hover: #dde7da;
   --surface: #ffffff;
   --surface-subtle: #fafbf8;
   --header: #183b2d;
@@ -23,12 +21,7 @@ export function dashboardHtml(nonce: string): string {
   --focus: #84a98c;
   --accent: #234a33;
   --accent-bg: #dce8d8;
-  --desk-bg: #e4efdf;
-  --desk-ink: #34562c;
-  --parked-bg: #fff0dc;
-  --parked-ink: #86561e;
-  --done-bg: #e9ece8;
-  --done-ink: #5a6760;
+  --notice-ink: #34562c;
   --memory-bg: #edeaf6;
   --memory-ink: #534273;
   --memory-border: #d8d1eb;
@@ -41,7 +34,6 @@ export function dashboardHtml(nonce: string): string {
   --radius-md: 11px;
   --radius-lg: 16px;
   --shadow-card: 0 1px 2px rgba(24, 59, 45, 0.06), 0 4px 12px rgba(24, 59, 45, 0.03);
-  --shadow-lift: 0 18px 38px rgba(24, 59, 45, 0.2), 0 4px 10px rgba(24, 59, 45, 0.1);
   font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--bg);
@@ -69,12 +61,6 @@ a:focus-visible,
 .table-wrapper:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-}
-
-html.is-dragging,
-html.is-dragging * {
-  cursor: grabbing !important;
-  user-select: none !important;
 }
 
 header {
@@ -179,14 +165,6 @@ header {
 
 .header-btn:hover { background: rgba(255, 255, 255, 0.2); }
 
-.header-btn[aria-expanded="true"] {
-  background: #dce8d8;
-  border-color: #dce8d8;
-  color: var(--header);
-  font-weight: 650;
-}
-
-.shelf-pill-counts { font-size: 11px; opacity: 0.9; }
 .editor-select { padding: 6px 10px; font-size: 12px; }
 .editor-select option { color: var(--ink); background: #fff; }
 
@@ -297,8 +275,7 @@ header {
   flex-wrap: wrap;
 }
 
-.status-notice { color: var(--desk-ink); font-weight: 550; }
-.status-hint { color: var(--ink-soft); font-size: 12px; }
+.status-notice { color: var(--notice-ink); font-weight: 550; }
 
 #error { color: var(--err-ink); font-size: 13px; margin-bottom: 12px; }
 #error:empty { display: none; }
@@ -322,79 +299,14 @@ header {
   background: #fff;
 }
 
-.desk-surface {
-  background: var(--desk-surface);
-  background-image: radial-gradient(rgba(24, 59, 45, 0.065) 1px, transparent 1px);
-  background-size: 20px 20px;
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  min-height: calc(100dvh - 230px);
-  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
-  position: relative;
-}
-
-.desk-surface.drop-target {
-  border-color: var(--header);
-  border-style: dashed;
-  background-color: var(--desk-surface-hover);
-  box-shadow: inset 0 0 0 3px rgba(24, 59, 45, 0.14);
-}
-
-.desk-drop-banner {
-  position: sticky;
-  top: 10px;
-  z-index: 15;
-  margin-bottom: 14px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--header);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: center;
-  box-shadow: 0 8px 20px rgba(24, 59, 45, 0.22);
-}
-
-.desk-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-
-.desk-title-row { display: flex; align-items: center; gap: 9px; }
-
-.desk-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #3e7a34;
-}
-
-.desk-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.25px;
-}
-
-.desk-subtitle {
-  font-size: 12px;
-  color: var(--ink-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.desk-grid {
+.init-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 15px;
   align-items: start;
 }
 
-.desk-empty {
+.init-empty {
   border: 1.5px dashed #bcc8b8;
   border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.55);
@@ -421,14 +333,6 @@ header {
 .init-card:hover {
   border-color: #aebfa8;
   box-shadow: 0 4px 14px rgba(24, 59, 45, 0.09);
-}
-
-.init-card.is-dragging {
-  z-index: 60;
-  box-shadow: var(--shadow-lift);
-  border-color: var(--header);
-  opacity: 0.96;
-  pointer-events: none;
 }
 
 .card-top {
@@ -469,27 +373,6 @@ header {
   border-radius: 4px;
   background: var(--warn-bg);
   color: var(--warn-ink);
-}
-
-.drag-handle {
-  border: 0;
-  background: transparent;
-  color: #8f9e93;
-  padding: 4px 5px;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  flex-shrink: 0;
-}
-
-.drag-handle:hover,
-.drag-handle:focus-visible {
-  background: #edf2eb;
-  color: var(--ink);
 }
 
 .card-open-btn {
@@ -585,248 +468,11 @@ button.chip-memory:hover { background: #e2dcf2; }
 
 .card-updated { white-space: nowrap; flex-shrink: 0; }
 
-.off-desk-dock {
-  position: fixed;
-  left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%);
-  z-index: 50;
-  display: flex;
-  gap: 12px;
-  padding: 10px 12px;
-  background: rgba(24, 59, 45, 0.94);
-  border-radius: 14px;
-  box-shadow: 0 18px 40px rgba(24, 59, 45, 0.34);
-  backdrop-filter: blur(8px);
-}
-
-.dock-zone {
-  min-width: 175px;
-  padding: 11px 18px;
-  border-radius: 9px;
-  border: 1.5px dashed rgba(255, 255, 255, 0.34);
-  color: #eef4ee;
-  text-align: center;
-  font-size: 13px;
-  font-weight: 650;
-  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
-}
-
-.dock-zone span {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  color: #c7d9cb;
-  margin-top: 2px;
-}
-
-.dock-zone.drop-target[data-drop-lane="parked"] {
-  background: #c5822a;
-  border-color: #fff;
-  color: #fff;
-  transform: scale(1.03);
-}
-
-.dock-zone.drop-target[data-drop-lane="done"] {
-  background: #3d7536;
-  border-color: #fff;
-  color: #fff;
-  transform: scale(1.03);
-}
-
-.shelf-drawer {
-  width: min(470px, 44vw);
-  min-width: 360px;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 28px rgba(24, 59, 45, 0.08);
-  display: flex;
-  flex-direction: column;
-  height: calc(100dvh - 61px);
-  position: sticky;
-  top: 0;
-  flex-shrink: 0;
-}
-
-@media (max-width: 960px) {
-  .shelf-drawer {
-    position: fixed;
-    right: 0;
-    top: 61px;
-    width: min(460px, 94vw);
-    min-width: 0;
-    z-index: 35;
-  }
-}
-
-.shelf-head {
-  padding: 14px 16px 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  background: var(--surface-subtle);
-}
-
-.shelf-head-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.shelf-head h2 { margin: 0; font-size: 14.5px; font-weight: 700; }
-
-.shelf-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  background: #e9ede6;
-  padding: 3px;
-  border-radius: 8px;
-}
-
-.shelf-tab {
-  border: 0;
-  background: transparent;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.shelf-tab[aria-selected="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(24, 59, 45, 0.08);
-}
-
-.shelf-search {
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  padding: 6.5px 10px;
-  font-size: 12.5px;
-}
-
-.shelf-hint { font-size: 11.5px; color: var(--ink-soft); margin: 0; }
-.shelf-body { flex: 1; overflow-y: auto; }
-
-.shelf-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-}
-
-.shelf-table thead { position: sticky; top: 0; z-index: 2; }
-
-.shelf-table thead th {
-  background: var(--surface-subtle);
-  color: var(--ink-soft);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  text-align: left;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.shelf-col-handle { width: 26px; }
-
-.shelf-table tbody tr {
-  border-bottom: 1px solid var(--border-subtle);
-  transition: background-color 0.12s ease;
-}
-
-.shelf-table tbody tr:hover { background: #f6f9f4; }
-.shelf-table tbody tr.is-row-dragging { opacity: 0.35; }
-.shelf-table td { padding: 9px 10px; vertical-align: top; }
-
-.shelf-row-title-btn {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  text-align: left;
-  font-weight: 630;
-  font-size: 12.5px;
-  color: var(--ink);
-  line-height: 1.3;
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.shelf-row-title-btn:hover {
-  color: var(--header);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.shelf-row-sub {
-  font-size: 11.5px;
-  color: var(--ink-soft);
-  margin-top: 3px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  line-height: 1.35;
-}
-
-.shelf-row-actions { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-
-.to-desk-btn {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--desk-ink);
-  padding: 3px 7px;
-  border-radius: 5px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.to-desk-btn:hover { background: var(--desk-bg); border-color: #a9c69f; }
-
-.shelf-footer {
-  padding: 9px 14px;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--surface-subtle);
-  font-size: 11.5px;
-  color: var(--ink-soft);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.shelf-empty-cell {
+.empty-cell {
   padding: 28px 14px;
   text-align: center;
   color: var(--ink-soft);
 }
-
-.row-drag-ghost {
-  position: fixed;
-  z-index: 80;
-  pointer-events: none;
-  background: var(--surface);
-  border: 1.5px solid var(--header);
-  border-radius: 10px;
-  padding: 10px 14px;
-  box-shadow: var(--shadow-lift);
-  width: 280px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.row-drag-ghost-title { font-size: 13.5px; font-weight: 680; }
-.row-drag-ghost-sub { font-size: 11.5px; color: var(--ink-muted); }
 
 .table-wrapper {
   overflow: auto;
@@ -946,19 +592,6 @@ button.chip-memory:hover { background: #e2dcf2; }
 
 .backlink-chip:hover { background: var(--accent-bg); border-color: #b4cbb0; }
 
-.lane-pill {
-  font-size: 9.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  padding: 1px 5px;
-  border-radius: 3px;
-}
-
-.lane-pill.desk { background: var(--desk-bg); color: var(--desk-ink); }
-.lane-pill.parked { background: var(--parked-bg); color: var(--parked-ink); }
-.lane-pill.done { background: var(--done-bg); color: var(--done-ink); }
-
 @container (width < 760px) {
   .memories-table, .memories-table thead, .memories-table tbody,
   .memories-table tr, .memories-table th, .memories-table td { display: block; }
@@ -1008,16 +641,6 @@ dialog.drawer {
 
 @media (prefers-reduced-motion: no-preference) {
   dialog.drawer { transform: translateX(28px); }
-  dialog.modal-card { transform: scale(0.96); }
-}
-
-dialog.modal-card {
-  margin: auto;
-  width: min(500px, 92vw);
-  max-height: 90dvh;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  box-shadow: 0 24px 54px rgba(24, 59, 45, 0.2);
 }
 
 dialog[open]:where(:not([data-closing])) { display: flex; flex-direction: column; opacity: 1; }
@@ -1025,10 +648,8 @@ dialog[open]:where(:not([data-closing])) { display: flex; flex-direction: column
 
 @media (prefers-reduced-motion: no-preference) {
   dialog.drawer[open]:where(:not([data-closing])) { transform: translateX(0); }
-  dialog.modal-card[open]:where(:not([data-closing])) { transform: scale(1); }
   @starting-style {
     dialog.drawer[open]:where(:not([data-closing])) { transform: translateX(28px); }
-    dialog.modal-card[open]:where(:not([data-closing])) { transform: scale(0.96); }
   }
 }
 
@@ -1073,31 +694,6 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
 
 .drawer-section { display: flex; flex-direction: column; gap: 8px; }
 .micro-label { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-soft); }
-
-.lane-segmented {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  background: #ecefe9;
-  padding: 4px;
-  border-radius: 9px;
-}
-
-.lane-seg-btn {
-  border: 0;
-  background: transparent;
-  padding: 7px 10px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-
-.lane-seg-btn[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 1px 3px rgba(24, 59, 45, 0.1);
-}
 
 .inline-textarea {
   width: 100%;
@@ -1154,29 +750,6 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
   background: var(--surface-subtle);
 }
 
-.form-grid { display: flex; flex-direction: column; gap: 13px; }
-.field { display: flex; flex-direction: column; gap: 5px; }
-.field label { font-size: 12px; font-weight: 650; color: var(--ink-muted); }
-.field input, .field select, .field textarea {
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface-subtle);
-  padding: 8px 10px;
-  font-size: 13px;
-}
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-
-.memory-picker { display: flex; flex-wrap: wrap; gap: 6px; }
-.mem-toggle {
-  border: 1px solid var(--memory-border);
-  background: var(--surface);
-  color: var(--memory-ink);
-  font-size: 11.5px;
-  padding: 4px 9px;
-  border-radius: 6px;
-}
-.mem-toggle[aria-pressed="true"] { background: var(--memory-bg); border-color: var(--memory-ink); font-weight: 650; }
-
 .hidden { display: none !important; }
 </style>
 </head>
@@ -1184,10 +757,10 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
 
 <header>
   <div class="header-left">
-    <div class="brand">grind<span>Desk &amp; Memory</span></div>
+    <div class="brand">grind<span>Inits &amp; Memory</span></div>
     <div class="view-tabs" role="tablist" aria-label="Dashboard views">
-      <button id="tab-desk" class="view-tab" role="tab" aria-selected="true" aria-controls="panel-desk" type="button">
-        Desk <span id="desk-count" class="tab-count">0</span>
+      <button id="tab-inits" class="view-tab" role="tab" aria-selected="true" aria-controls="panel-inits" type="button">
+        Inits <span id="inits-count" class="tab-count">0</span>
       </button>
       <button id="tab-memories" class="view-tab" role="tab" aria-selected="false" aria-controls="panel-memories" type="button">
         Memories <span id="memories-count" class="tab-count">0</span>
@@ -1195,10 +768,6 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
     </div>
   </div>
   <div class="header-right">
-    <button id="shelf-toggle" class="header-btn" type="button" aria-expanded="false" aria-controls="shelf-drawer">
-      <span>Parked &amp; Done</span>
-      <span id="shelf-counts" class="shelf-pill-counts"></span>
-    </button>
     <button id="refresh" class="header-btn" type="button" title="Refresh workspace">↻ Refresh</button>
     <select id="editor" class="editor-select" aria-label="Editor">
       <option value="vscode">VS Code</option>
@@ -1212,14 +781,14 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
     <div class="toolbar">
       <div id="scope-filters" class="scope-filters" aria-label="Filter by scope"></div>
       <div class="toolbar-actions">
-        <input id="search" class="search-input" type="search" placeholder="Filter desk cards…" aria-label="Search">
-        <button id="new-card-btn" class="btn-primary" type="button">+ New card</button>
+        <input id="search" class="search-input" type="search" placeholder="Filter inits…" aria-label="Search">
+        <button id="archived-toggle" class="scope-btn" type="button" aria-pressed="false">Archived <span id="archived-count"></span></button>
       </div>
     </div>
 
     <div class="status-bar">
       <span id="notice" class="status-notice" role="status" aria-live="polite"></span>
-      <span id="status-hint" class="status-hint">Drag a Desk card by ⋮⋮ to Park or Done · open “Parked &amp; Done” to drag items onto your Desk.</span>
+      <span id="workspace" class="shape-tag">Loading workspace…</span>
     </div>
     <div id="error" role="alert"></div>
     <div id="fallback" hidden>
@@ -1227,18 +796,8 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
       <textarea id="command" readonly></textarea>
     </div>
 
-    <section id="panel-desk" role="tabpanel" aria-labelledby="tab-desk">
-      <div id="desk-surface" class="desk-surface">
-        <div id="desk-drop-banner" class="desk-drop-banner hidden">Drop here to put on your Desk</div>
-        <div class="desk-header">
-          <div class="desk-title-row">
-            <span class="desk-dot" aria-hidden="true"></span>
-            <h1 class="desk-title">On your Desk</h1>
-          </div>
-          <span id="workspace" class="desk-subtitle">Loading workspace…</span>
-        </div>
-        <div id="desk-grid" class="desk-grid"></div>
-      </div>
+    <section id="panel-inits" role="tabpanel" aria-labelledby="tab-inits">
+      <div id="init-grid" class="init-grid"></div>
     </section>
 
     <section id="panel-memories" role="tabpanel" aria-labelledby="tab-memories" class="hidden">
@@ -1261,52 +820,6 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
     </section>
   </main>
 
-  <aside id="shelf-drawer" class="shelf-drawer hidden" aria-label="Parked and Done drawer">
-    <div class="shelf-head">
-      <div class="shelf-head-top">
-        <h2>Parked &amp; Done</h2>
-        <button id="shelf-close" type="button" class="close-btn" aria-label="Close Parked and Done drawer">✕</button>
-      </div>
-      <div class="shelf-tabs" role="tablist" aria-label="Shelf sections">
-        <button id="shelf-tab-parked" class="shelf-tab" role="tab" aria-selected="true" type="button">
-          Parked <span id="shelf-parked-count" class="lane-pill parked">0</span>
-        </button>
-        <button id="shelf-tab-done" class="shelf-tab" role="tab" aria-selected="false" type="button">
-          Done <span id="shelf-done-count" class="lane-pill done">0</span>
-        </button>
-      </div>
-      <input id="shelf-search" class="shelf-search" type="search" placeholder="Search parked or done items…" aria-label="Search shelf items">
-      <p class="shelf-hint">Drag any row by ⋮⋮ onto the Desk on the left, or click “→ Desk”.</p>
-    </div>
-    <div class="shelf-body">
-      <table class="shelf-table">
-        <thead>
-          <tr>
-            <th scope="col" class="shelf-col-handle"></th>
-            <th scope="col">Init</th>
-            <th scope="col">Updated</th>
-            <th scope="col"></th>
-          </tr>
-        </thead>
-        <tbody id="shelf-tbody"></tbody>
-      </table>
-    </div>
-    <div class="shelf-footer">
-      <span id="shelf-footer-left"></span>
-      <span id="shelf-footer-right"></span>
-    </div>
-  </aside>
-</div>
-
-<div id="off-desk-dock" class="off-desk-dock hidden" aria-label="Move off desk drop zones">
-  <div class="dock-zone" data-drop-lane="parked">
-    Park
-    <span>Move off desk · pause for later</span>
-  </div>
-  <div class="dock-zone" data-drop-lane="done">
-    Done
-    <span>Off desk · finished</span>
-  </div>
 </div>
 
 <dialog id="card-drawer" class="drawer" closedby="any" aria-labelledby="card-drawer-title">
@@ -1333,68 +846,12 @@ dialog[open]:where(:not([data-closing]))::backdrop { background-color: rgba(24, 
   <div class="dialog-actions" id="memory-drawer-actions"></div>
 </dialog>
 
-<dialog id="new-card-modal" class="modal-card" closedby="any" aria-labelledby="new-card-title">
-  <div class="dialog-head">
-    <div>
-      <span class="micro-label">Single-file init</span>
-      <h1 id="new-card-title">New Desk Card</h1>
-    </div>
-    <button type="button" class="close-btn" data-close-dialog="new-card-modal" aria-label="Close new card form">✕</button>
-  </div>
-  <form id="new-card-form" method="dialog">
-    <div class="dialog-body">
-      <div class="form-grid">
-        <div class="field">
-          <label for="nc-title">Name / slug</label>
-          <input id="nc-title" required autofocus placeholder="e.g. cst-2280-bulk-import">
-        </div>
-        <div class="field-row">
-          <div class="field">
-            <label for="nc-scope">Scope (optional folder)</label>
-            <input id="nc-scope" list="scope-datalist" placeholder="e.g. givery or rytho-ai/rytho">
-            <datalist id="scope-datalist"></datalist>
-          </div>
-          <div class="field">
-            <label for="nc-lane">Placement</label>
-            <select id="nc-lane">
-              <option value="desk">On Desk</option>
-              <option value="parked">Parked</option>
-            </select>
-          </div>
-        </div>
-        <div class="field">
-          <label for="nc-refs">External refs (optional, comma-separated JIRA keys or URLs)</label>
-          <input id="nc-refs" placeholder="e.g. CST-2280, https://github.com/...">
-        </div>
-        <div class="field">
-          <label for="nc-next">Next action</label>
-          <textarea id="nc-next" rows="2" placeholder="What is the very next concrete step?"></textarea>
-        </div>
-        <div id="nc-memory-field" class="field">
-          <label>Link existing memories (optional)</label>
-          <div id="nc-memory-picker" class="memory-picker"></div>
-        </div>
-      </div>
-    </div>
-    <div class="dialog-actions">
-      <button type="button" class="btn-secondary" data-close-dialog="new-card-modal">Cancel</button>
-      <button type="submit" class="btn-primary" value="create">Create card</button>
-    </div>
-  </form>
-</dialog>
-
 <script nonce="${nonce}" src="app.js"></script>
 </body>
 </html>`;
 }
 
 export const dashboardTreeScript = String.raw`
-function effectiveLane(initiative) {
-  if (initiative.lane === 'desk' || initiative.lane === 'parked' || initiative.lane === 'done') return initiative.lane;
-  if (initiative.archived || initiative.status === 'closed') return 'done';
-  return 'desk';
-}
-
 function initiativeScope(initiative) {
   if (initiative.scope) return initiative.scope;
   const clean = initiative.archived && initiative.id.startsWith('_archive/')
@@ -1410,24 +867,22 @@ function collectScopes(initiatives, memories) {
   return ['all', ...[...scopes].sort((a, b) => a.localeCompare(b))];
 }
 
-function filterInitiativesByLane(initiatives, lane, scope, query) {
+function filterInitiatives(initiatives, archived, scope, query) {
   const q = (query || '').trim().toLowerCase();
   return (initiatives || []).filter((item) => {
-    if (effectiveLane(item) !== lane) return false;
-    if (lane === 'desk' && item.archived) return false;
+    if (Boolean(item.archived) !== archived) return false;
     if (scope && scope !== 'all' && initiativeScope(item) !== scope) return false;
     if (!q) return true;
     const hay = [
       item.id,
       item.title || '',
-      item.task || '',
       item.next || '',
       item.result || '',
       ...(item.refs || []),
       ...(item.memories || []),
     ].join(' ').toLowerCase();
     return hay.includes(q);
-  }).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || a.id.localeCompare(b.id));
+  }).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || a.id.localeCompare(b.id));
 }
 
 function filterMemories(memories, scope, query) {
@@ -1449,31 +904,6 @@ function filterMemories(memories, scope, query) {
   });
 }
 
-function groupInitiatives(entries) {
-  const root = { path: '', name: 'Workspace', groups: new Map(), initiatives: [], count: 0 };
-  for (const initiative of entries) {
-    const parts = initiative.id.split('/');
-    if (initiative.archived && parts[0] === '_archive') parts.shift();
-    parts.pop();
-    let group = root;
-    group.count++;
-    for (const name of parts) {
-      const path = group.path ? group.path + '/' + name : name;
-      if (!group.groups.has(name)) group.groups.set(name, { path, name, groups: new Map(), initiatives: [], count: 0 });
-      group = group.groups.get(name);
-      group.count++;
-    }
-    group.initiatives.push(initiative);
-  }
-  return root;
-}
-
-function matchingInitiatives(initiatives, filter, query) {
-  query = query.trim().toLowerCase();
-  return initiatives.filter(i =>
-    (filter === 'all' || (filter === 'archived' ? i.archived : !i.archived && i.status === filter)) &&
-    (i.id + ' ' + (i.task || '')).toLowerCase().includes(query));
-}
 `;
 
 export const dashboardScript = dashboardTreeScript + String.raw`
@@ -1481,15 +911,12 @@ const $ = (id) => document.getElementById(id);
 
 const ui = {
   data: null,
-  view: 'desk',
-  shelfOpen: false,
-  shelfTab: 'parked',
+  view: 'inits',
+  archived: false,
   scope: 'all',
   query: '',
-  shelfQuery: '',
   activeCardId: null,
   activeMemoryId: null,
-  selectedNewMemories: new Set(),
 };
 
 function setNotice(message) {
@@ -1521,26 +948,7 @@ function shortDate(iso) {
 }
 
 function displaySummary(card) {
-  const lane = effectiveLane(card);
-  if (lane === 'done') return card.result || card.task || card.next || 'Done';
-  return card.next || card.task || card.result || 'No next action recorded.';
-}
-
-function buildGripSvg() {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('width', '14');
-  svg.setAttribute('height', '14');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('fill', 'currentColor');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [cx, cy] of [[5,3],[11,3],[5,8],[11,8],[5,13],[11,13]]) {
-    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    c.setAttribute('cx', String(cx));
-    c.setAttribute('cy', String(cy));
-    c.setAttribute('r', '1.35');
-    svg.append(c);
-  }
-  return svg;
+  return card.next || card.result || 'No next action recorded.';
 }
 
 function getCard(id) {
@@ -1561,29 +969,6 @@ async function postJson(endpoint, payload) {
   return { ok: response.ok, status: response.status, result };
 }
 
-async function moveCard(cardId, targetLane) {
-  const card = getCard(cardId);
-  if (!card || effectiveLane(card) === targetLane) return;
-  if (card.archived) {
-    setError('Archived initiatives are read-only.');
-    return;
-  }
-  setError('');
-  const { ok, result } = await postJson('move', { id: cardId, lane: targetLane });
-  if (!ok) {
-    setError(result.error || 'Could not move initiative.');
-    return;
-  }
-  const dest = targetLane === 'desk' ? 'Desk' : targetLane === 'parked' ? 'Parked' : 'Done';
-  const suffix = result.warning ? ' (' + result.warning + ')' : result.committed ? ' (saved)' : '';
-  setNotice('Moved ' + (card.title || card.id) + ' → ' + dest + suffix);
-  await refresh();
-  if (ui.activeCardId === cardId && $('card-drawer').open) {
-    const refreshed = getCard(cardId);
-    if (refreshed) renderCardDrawer(refreshed);
-  }
-}
-
 async function openTargetInEditor(id, target) {
   setError('');
   const editor = $('editor').value;
@@ -1593,162 +978,6 @@ async function openTargetInEditor(id, target) {
     return;
   }
   setNotice('Opened ' + id + ' in ' + (editor === 'vscode' ? 'VS Code' : 'WebStorm'));
-}
-
-let activeDrag = null;
-
-function clearDropHighlights() {
-  $('desk-surface').classList.remove('drop-target');
-  $('desk-drop-banner').classList.add('hidden');
-  document.querySelectorAll('.dock-zone.drop-target').forEach((z) => z.classList.remove('drop-target'));
-}
-
-function cancelActiveDrag() {
-  if (!activeDrag) return;
-  const { mode, cardEl, rowEl, ghostEl, handle, pointerId } = activeDrag;
-  if (mode === 'from-desk' && cardEl) {
-    cardEl.classList.remove('is-dragging');
-    cardEl.style.transform = '';
-    $('off-desk-dock').classList.add('hidden');
-  }
-  if (mode === 'from-shelf') {
-    if (rowEl) rowEl.classList.remove('is-row-dragging');
-    if (ghostEl) ghostEl.remove();
-  }
-  document.documentElement.classList.remove('is-dragging');
-  clearDropHighlights();
-  activeDrag = null;
-  try { handle.releasePointerCapture(pointerId); } catch {}
-  setNotice('Drag cancelled.');
-}
-
-window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && activeDrag) {
-    event.preventDefault();
-    cancelActiveDrag();
-  }
-});
-
-function setupDeskCardDrag(handle, cardEl, card) {
-  handle.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || activeDrag || card.archived) return;
-    event.preventDefault();
-    handle.setPointerCapture(event.pointerId);
-    document.documentElement.classList.add('is-dragging');
-    cardEl.classList.add('is-dragging');
-    $('off-desk-dock').classList.remove('hidden');
-    activeDrag = {
-      mode: 'from-desk',
-      pointerId: event.pointerId,
-      cardId: card.id,
-      cardEl,
-      handle,
-      startX: event.clientX,
-      startY: event.clientY,
-      targetLane: null,
-    };
-  });
-
-  handle.addEventListener('pointermove', (event) => {
-    if (!activeDrag || activeDrag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - activeDrag.startX;
-    const dy = event.clientY - activeDrag.startY;
-    activeDrag.cardEl.style.transform = 'translate3d(' + dx + 'px, ' + dy + 'px, 0) scale(1.02)';
-
-    const elUnder = document.elementFromPoint(event.clientX, event.clientY);
-    const dockZone = elUnder && elUnder.closest ? elUnder.closest('.dock-zone') : null;
-    const shelfEl = elUnder && elUnder.closest ? elUnder.closest('#shelf-drawer') : null;
-    document.querySelectorAll('.dock-zone.drop-target').forEach((z) => z.classList.remove('drop-target'));
-
-    if (dockZone) {
-      dockZone.classList.add('drop-target');
-      activeDrag.targetLane = dockZone.dataset.dropLane;
-    } else if (shelfEl && ui.shelfOpen) {
-      activeDrag.targetLane = ui.shelfTab;
-    } else {
-      activeDrag.targetLane = null;
-    }
-  });
-
-  function endDeskDrag(cancelled) {
-    if (!activeDrag || activeDrag.mode !== 'from-desk') return;
-    const { cardId, cardEl: draggedEl, targetLane } = activeDrag;
-    draggedEl.classList.remove('is-dragging');
-    draggedEl.style.transform = '';
-    $('off-desk-dock').classList.add('hidden');
-    document.documentElement.classList.remove('is-dragging');
-    clearDropHighlights();
-    activeDrag = null;
-    if (cancelled) { setNotice('Drag cancelled.'); return; }
-    if (targetLane) void moveCard(cardId, targetLane);
-  }
-
-  handle.addEventListener('pointerup', (e) => { if (activeDrag && e.pointerId === activeDrag.pointerId) endDeskDrag(false); });
-  handle.addEventListener('pointercancel', (e) => { if (activeDrag && e.pointerId === activeDrag.pointerId) endDeskDrag(true); });
-  handle.addEventListener('lostpointercapture', () => { if (activeDrag && activeDrag.handle === handle) endDeskDrag(true); });
-}
-
-function setupShelfRowDrag(handle, rowEl, card) {
-  handle.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || activeDrag || card.archived) return;
-    event.preventDefault();
-    if (ui.view !== 'desk') switchView('desk');
-    handle.setPointerCapture(event.pointerId);
-    document.documentElement.classList.add('is-dragging');
-    rowEl.classList.add('is-row-dragging');
-
-    const ghost = document.createElement('div');
-    ghost.className = 'row-drag-ghost';
-    const gTitle = document.createElement('span');
-    gTitle.className = 'row-drag-ghost-title';
-    gTitle.textContent = card.title || card.id;
-    const gSub = document.createElement('span');
-    gSub.className = 'row-drag-ghost-sub';
-    gSub.textContent = 'Drop onto Desk surface';
-    ghost.append(gTitle, gSub);
-    ghost.style.left = (event.clientX - 140) + 'px';
-    ghost.style.top = (event.clientY - 26) + 'px';
-    document.body.append(ghost);
-
-    $('desk-drop-banner').classList.remove('hidden');
-
-    activeDrag = {
-      mode: 'from-shelf',
-      pointerId: event.pointerId,
-      cardId: card.id,
-      rowEl,
-      ghostEl: ghost,
-      handle,
-      overDesk: false,
-    };
-  });
-
-  handle.addEventListener('pointermove', (event) => {
-    if (!activeDrag || activeDrag.pointerId !== event.pointerId) return;
-    activeDrag.ghostEl.style.left = (event.clientX - 140) + 'px';
-    activeDrag.ghostEl.style.top = (event.clientY - 26) + 'px';
-
-    const elUnder = document.elementFromPoint(event.clientX, event.clientY);
-    const onDesk = Boolean(elUnder && elUnder.closest && elUnder.closest('#desk-surface'));
-    activeDrag.overDesk = onDesk;
-    $('desk-surface').classList.toggle('drop-target', onDesk);
-  });
-
-  function endShelfDrag(cancelled) {
-    if (!activeDrag || activeDrag.mode !== 'from-shelf') return;
-    const { cardId, rowEl: rEl, ghostEl, overDesk } = activeDrag;
-    rEl.classList.remove('is-row-dragging');
-    ghostEl.remove();
-    document.documentElement.classList.remove('is-dragging');
-    clearDropHighlights();
-    activeDrag = null;
-    if (cancelled) { setNotice('Drag cancelled.'); return; }
-    if (overDesk) void moveCard(cardId, 'desk');
-  }
-
-  handle.addEventListener('pointerup', (e) => { if (activeDrag && e.pointerId === activeDrag.pointerId) endShelfDrag(false); });
-  handle.addEventListener('pointercancel', (e) => { if (activeDrag && e.pointerId === activeDrag.pointerId) endShelfDrag(true); });
-  handle.addEventListener('lostpointercapture', () => { if (activeDrag && activeDrag.handle === handle) endShelfDrag(true); });
 }
 
 function renderScopeFilters() {
@@ -1765,29 +994,27 @@ function renderScopeFilters() {
     btn.addEventListener('click', () => { ui.scope = sc; render(); });
     container.append(btn);
   }
-  const dl = $('scope-datalist');
-  dl.replaceChildren();
-  for (const sc of scopes.filter((s) => s !== 'all' && s !== 'workspace')) {
-    const opt = document.createElement('option');
-    opt.value = sc;
-    dl.append(opt);
-  }
 }
 
-function renderDesk() {
-  const allDesk = filterInitiativesByLane(ui.data.initiatives, 'desk', 'all', '');
-  const visible = filterInitiativesByLane(ui.data.initiatives, 'desk', ui.scope, ui.query);
-  $('desk-count').textContent = String(allDesk.length);
+function renderInits() {
+  const counts = { current: 0, archived: 0 };
+  for (const item of ui.data.initiatives) counts[item.archived ? 'archived' : 'current']++;
+  if (!counts.archived) ui.archived = false;
+  $('inits-count').textContent = String(counts.current);
+  $('archived-count').textContent = String(counts.archived);
+  $('archived-toggle').setAttribute('aria-pressed', String(ui.archived));
+  $('archived-toggle').classList.toggle('hidden', ui.view !== 'inits' || !counts.archived);
 
-  const grid = $('desk-grid');
+  const visible = filterInitiatives(ui.data.initiatives, ui.archived, ui.scope, ui.query);
+  const grid = $('init-grid');
   grid.replaceChildren();
 
   if (!visible.length) {
     const empty = document.createElement('div');
-    empty.className = 'desk-empty';
-    empty.textContent = allDesk.length
-      ? 'No desk cards match this filter.'
-      : 'Your Desk is clear — open “Parked & Done” to drag an item here, or click + New card.';
+    empty.className = 'init-empty';
+    empty.textContent = ui.data.initiatives.length
+      ? 'No inits match this filter.'
+      : 'No inits yet. Running grind log in a repository creates one for its branch.';
     grid.append(empty);
     return;
   }
@@ -1815,15 +1042,7 @@ function renderDesk() {
       meta.append(warn);
     }
 
-    const handle = document.createElement('button');
-    handle.type = 'button';
-    handle.className = 'drag-handle';
-    handle.title = 'Drag ' + card.title + ' to Park or Done';
-    handle.setAttribute('aria-label', 'Drag ' + card.title + ' off Desk');
-    handle.append(buildGripSvg());
-    setupDeskCardDrag(handle, el, card);
-
-    top.append(meta, handle);
+    top.append(meta);
 
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
@@ -1877,111 +1096,6 @@ function renderDesk() {
   }
 }
 
-function renderShelf() {
-  const parkedAll = filterInitiativesByLane(ui.data.initiatives, 'parked', 'all', '');
-  const doneAll = filterInitiativesByLane(ui.data.initiatives, 'done', 'all', '');
-  $('shelf-counts').textContent = parkedAll.length + ' · ' + doneAll.length;
-  $('shelf-parked-count').textContent = String(parkedAll.length);
-  $('shelf-done-count').textContent = String(doneAll.length);
-
-  $('shelf-drawer').classList.toggle('hidden', !ui.shelfOpen);
-  $('shelf-toggle').setAttribute('aria-expanded', String(ui.shelfOpen));
-  $('shelf-tab-parked').setAttribute('aria-selected', String(ui.shelfTab === 'parked'));
-  $('shelf-tab-done').setAttribute('aria-selected', String(ui.shelfTab === 'done'));
-
-  const items = filterInitiativesByLane(ui.data.initiatives, ui.shelfTab, ui.scope, ui.shelfQuery);
-  const tbody = $('shelf-tbody');
-  tbody.replaceChildren();
-
-  if (!items.length) {
-    const tr = document.createElement('tr');
-    const td = document.createElement('td');
-    td.colSpan = 4;
-    td.className = 'shelf-empty-cell';
-    td.textContent = 'No matching items.';
-    tr.append(td);
-    tbody.append(tr);
-  } else {
-    for (const card of items) {
-      const tr = document.createElement('tr');
-
-      const tdHandle = document.createElement('td');
-      if (!card.archived) {
-        const handle = document.createElement('button');
-        handle.type = 'button';
-        handle.className = 'drag-handle';
-        handle.title = 'Drag ' + card.title + ' onto Desk';
-        handle.setAttribute('aria-label', 'Drag ' + card.title + ' onto Desk');
-        handle.append(buildGripSvg());
-        setupShelfRowDrag(handle, tr, card);
-        tdHandle.append(handle);
-      }
-
-      const tdMain = document.createElement('td');
-      const titleBtn = document.createElement('button');
-      titleBtn.type = 'button';
-      titleBtn.className = 'shelf-row-title-btn';
-      titleBtn.textContent = card.title || card.id;
-      titleBtn.addEventListener('click', () => openCardDrawer(card.id));
-
-      const metaLine = document.createElement('div');
-      metaLine.className = 'chip-row';
-      const sc = document.createElement('span');
-      sc.className = 'scope-tag';
-      sc.textContent = initiativeScope(card);
-      metaLine.append(sc);
-      if (card.archived) {
-        const arch = document.createElement('span');
-        arch.className = 'shape-tag';
-        arch.textContent = 'archived';
-        metaLine.append(arch);
-      }
-      for (const ref of (card.refs || []).slice(0, 2)) {
-        const rc = document.createElement('span');
-        rc.className = 'chip chip-ref';
-        rc.textContent = ref;
-        metaLine.append(rc);
-      }
-      if (card.memories && card.memories.length) {
-        const mc = document.createElement('span');
-        mc.className = 'chip chip-memory';
-        mc.textContent = '◈ ' + card.memories[0];
-        metaLine.append(mc);
-      }
-
-      const sub = document.createElement('div');
-      sub.className = 'shelf-row-sub';
-      sub.textContent = displaySummary(card);
-
-      tdMain.append(titleBtn, metaLine, sub);
-
-      const tdDate = document.createElement('td');
-      tdDate.className = 'mem-cell-date';
-      tdDate.textContent = shortDate(card.updatedAt);
-
-      const tdAct = document.createElement('td');
-      tdAct.className = 'shelf-row-actions';
-      if (!card.archived) {
-        const toDesk = document.createElement('button');
-        toDesk.type = 'button';
-        toDesk.className = 'to-desk-btn';
-        toDesk.textContent = '→ Desk';
-        toDesk.title = 'Move ' + card.title + ' onto Desk';
-        toDesk.addEventListener('click', () => { void moveCard(card.id, 'desk'); });
-        tdAct.append(toDesk);
-      }
-
-      tr.append(tdHandle, tdMain, tdDate, tdAct);
-      tbody.append(tr);
-    }
-  }
-
-  $('shelf-footer-left').textContent = 'Showing ' + items.length + ' ' + ui.shelfTab;
-  $('shelf-footer-right').textContent = ui.data.refreshedAt
-    ? 'Refreshed ' + new Date(ui.data.refreshedAt).toLocaleTimeString()
-    : '';
-}
-
 function renderMemoriesTable() {
   const allMemories = ui.data.memories || [];
   const visible = filterMemories(allMemories, ui.scope, ui.query);
@@ -1993,7 +1107,7 @@ function renderMemoriesTable() {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.colSpan = 6;
-    td.className = 'shelf-empty-cell';
+    td.className = 'empty-cell';
     td.textContent = allMemories.length
       ? 'No memories match this filter.'
       : 'No memories yet. Agents maintain topic notes under memories/.';
@@ -2045,10 +1159,7 @@ function renderMemoriesTable() {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'backlink-chip';
-        const pill = document.createElement('span');
-        pill.className = 'lane-pill ' + initCard.lane;
-        pill.textContent = initCard.lane;
-        b.append(pill, document.createTextNode(initCard.title));
+        b.textContent = initCard.title;
         b.addEventListener('click', () => openCardDrawer(initCard.id));
         blRow.append(b);
       }
@@ -2203,28 +1314,6 @@ function renderCardDrawer(card) {
   const body = $('card-drawer-body');
   body.replaceChildren();
 
-  if (!card.archived) {
-    const laneSec = document.createElement('div');
-    laneSec.className = 'drawer-section';
-    const laneLbl = document.createElement('span');
-    laneLbl.className = 'micro-label';
-    laneLbl.textContent = 'Placement';
-    const seg = document.createElement('div');
-    seg.className = 'lane-segmented';
-    const currentLane = effectiveLane(card);
-    for (const lane of ['desk', 'parked', 'done']) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'lane-seg-btn';
-      b.setAttribute('aria-pressed', String(currentLane === lane));
-      b.textContent = lane === 'desk' ? 'On Desk' : lane === 'parked' ? 'Parked' : 'Done';
-      b.addEventListener('click', () => { void moveCard(card.id, lane); });
-      seg.append(b);
-    }
-    laneSec.append(laneLbl, seg);
-    body.append(laneSec);
-  }
-
   const nextSec = document.createElement('div');
   nextSec.className = 'drawer-section';
   const nextLbl = document.createElement('label');
@@ -2235,8 +1324,8 @@ function renderCardDrawer(card) {
   nextInput.id = 'drawer-next-input';
   nextInput.className = 'inline-textarea';
   nextInput.value = card.next || '';
-  nextInput.disabled = Boolean(card.archived) || (card.shape === 'folder' && card.status === 'closed');
-  nextInput.placeholder = card.result || 'No next action recorded.';
+  nextInput.disabled = Boolean(card.archived);
+  nextInput.placeholder = 'No next action recorded.';
   nextInput.addEventListener('change', async () => {
     const res = await postJson('update', { id: card.id, nextAction: nextInput.value });
     if (!res.ok) {
@@ -2313,15 +1402,15 @@ function renderCardDrawer(card) {
   memSec.append(memLbl, memRow);
   body.append(memSec);
 
-  if (card.task || card.result) {
+  if (card.result) {
     const stateSec = document.createElement('div');
     stateSec.className = 'drawer-section';
     const stateLbl = document.createElement('span');
     stateLbl.className = 'micro-label';
-    stateLbl.textContent = card.result ? 'Recorded result' : 'Current task';
+    stateLbl.textContent = 'Recorded result';
     const stateP = document.createElement('p');
     stateP.className = 'memory-summary';
-    stateP.textContent = card.result || card.task;
+    stateP.textContent = card.result;
     stateSec.append(stateLbl, stateP);
     body.append(stateSec);
   }
@@ -2361,7 +1450,7 @@ function renderCardDrawer(card) {
         copyBtn.addEventListener('click', () => { void copyText(r.command); });
         act.append(copyBtn);
       }
-      if (!card.archived && card.status === 'open' && r.available && r.location !== 'canonical') {
+      if (!card.archived && r.available && r.location !== 'canonical') {
         act.append(switchButton(card, r));
       }
       row.append(info, act);
@@ -2456,10 +1545,7 @@ function renderMemoryDrawer(mem) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'backlink-chip';
-      const pill = document.createElement('span');
-      pill.className = 'lane-pill ' + c.lane;
-      pill.textContent = c.lane;
-      b.append(pill, document.createTextNode(c.title));
+      b.textContent = c.title;
       b.addEventListener('click', async () => {
         await closeDialogAnimated($('memory-drawer'));
         openCardDrawer(c.id);
@@ -2536,105 +1622,28 @@ function openMemoryDrawer(memoryId) {
   if (!drawer.open) drawer.showModal();
 }
 
-function renderMemoryPicker() {
-  const memories = ui.data?.memories || [];
-  $('nc-memory-field').classList.toggle('hidden', memories.length === 0);
-  const picker = $('nc-memory-picker');
-  picker.replaceChildren();
-  for (const mem of memories) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'mem-toggle';
-    btn.setAttribute('aria-pressed', String(ui.selectedNewMemories.has(mem.id)));
-    btn.textContent = '◈ ' + mem.id;
-    btn.addEventListener('click', () => {
-      if (ui.selectedNewMemories.has(mem.id)) ui.selectedNewMemories.delete(mem.id);
-      else ui.selectedNewMemories.add(mem.id);
-      renderMemoryPicker();
-    });
-    picker.append(btn);
-  }
-}
-
-$('new-card-btn').addEventListener('click', () => {
-  $('new-card-form').reset();
-  ui.selectedNewMemories.clear();
-  renderMemoryPicker();
-  $('new-card-modal').showModal();
-});
-
-$('new-card-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const rawName = $('nc-title').value.trim();
-  if (!rawName) return;
-  const scope = $('nc-scope').value.trim();
-  const lane = $('nc-lane').value;
-  const refs = $('nc-refs').value.split(',').map((s) => s.trim()).filter(Boolean);
-  const nextAction = $('nc-next').value.trim();
-  const memories = [...ui.selectedNewMemories];
-  setError('');
-  const { ok, result } = await postJson('create', {
-    name: rawName,
-    ...(scope ? { scope } : {}),
-    lane,
-    refs,
-    memories,
-    ...(nextAction ? { nextAction } : {}),
-  });
-  if (!ok) {
-    setError(result.error || 'Could not create card.');
-    return;
-  }
-  await closeDialogAnimated($('new-card-modal'));
-  switchView('desk');
-  setNotice('Created ' + result.id + ' (' + result.lane + ')');
-  await refresh();
-});
-
 function switchView(view) {
   ui.view = view;
-  const isDesk = view === 'desk';
-  if (!isDesk && ui.shelfOpen) {
-    ui.shelfOpen = false;
-    if (ui.data) renderShelf();
-  }
-  $('tab-desk').setAttribute('aria-selected', String(isDesk));
-  $('tab-memories').setAttribute('aria-selected', String(!isDesk));
-  $('panel-desk').classList.toggle('hidden', !isDesk);
-  $('panel-memories').classList.toggle('hidden', isDesk);
-  $('new-card-btn').classList.toggle('hidden', !isDesk);
-  $('search').placeholder = isDesk ? 'Filter desk cards…' : 'Search memories & linked inits…';
-  $('status-hint').textContent = isDesk
-    ? 'Drag a Desk card by ⋮⋮ to Park or Done · open “Parked & Done” to drag items onto your Desk.'
-    : 'Memories are maintained by agents during work — click any row, linked init, or related memory to inspect.';
+  const isInits = view === 'inits';
+  $('tab-inits').setAttribute('aria-selected', String(isInits));
+  $('tab-memories').setAttribute('aria-selected', String(!isInits));
+  $('panel-inits').classList.toggle('hidden', !isInits);
+  $('panel-memories').classList.toggle('hidden', isInits);
+  $('search').placeholder = isInits ? 'Filter inits…' : 'Search memories & linked inits…';
+  if (ui.data) renderInits();
 }
 
-$('tab-desk').addEventListener('click', () => switchView('desk'));
+$('tab-inits').addEventListener('click', () => switchView('inits'));
 $('tab-memories').addEventListener('click', () => switchView('memories'));
-
-$('shelf-toggle').addEventListener('click', () => {
-  ui.shelfOpen = !ui.shelfOpen;
-  if (ui.shelfOpen && ui.view !== 'desk') switchView('desk');
-  if (ui.data) renderShelf();
-});
-
-$('shelf-close').addEventListener('click', () => {
-  ui.shelfOpen = false;
-  if (ui.data) renderShelf();
-});
-
-$('shelf-tab-parked').addEventListener('click', () => { ui.shelfTab = 'parked'; if (ui.data) renderShelf(); });
-$('shelf-tab-done').addEventListener('click', () => { ui.shelfTab = 'done'; if (ui.data) renderShelf(); });
+$('archived-toggle').addEventListener('click', () => { ui.archived = !ui.archived; renderInits(); });
 $('search').addEventListener('input', (e) => { ui.query = e.target.value; if (ui.data) render(); });
-$('shelf-search').addEventListener('input', (e) => { ui.shelfQuery = e.target.value; if (ui.data) renderShelf(); });
 $('refresh').addEventListener('click', () => { void refresh(); });
 
 function render() {
   if (!ui.data) return;
   $('workspace').textContent = ui.data.workspace;
   renderScopeFilters();
-  renderDesk();
-  renderShelf();
+  renderInits();
   renderMemoriesTable();
 }
 

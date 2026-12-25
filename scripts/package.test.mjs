@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { commitState, git, makeTempWorkspace, writeInitiative, closedLedger, makeCheckout, openLedger } from '../src/test-helpers.ts';
+import { commitState, git, makeTempWorkspace, writeInitiative, makeCheckout, ledgerText } from '../src/test-helpers.ts';
 import { makeFakes, writePersonalConfig } from '../src/discuss/test-fakes.ts';
 
 const exec = promisify(execFile);
@@ -22,7 +22,7 @@ test('relocated plugin runs all commands with bundled dependencies and no global
   assert.equal(pkg.version, codexManifest.version);
   assert.equal(pkg.version, claudeManifest.version);
   assert.ok(marketplace.plugins.some((plugin) => plugin.name === 'grind' && plugin.source === './'));
-  for (const skill of ['context', 'triage', 'coordinate', 'create', 'start', 'save', 'close', 'housekeeping', 'discuss', 'cold-read']) {
+  for (const skill of ['context', 'triage', 'coordinate', 'create', 'start', 'save', 'archive', 'housekeeping', 'discuss', 'cold-read']) {
     const text = await readFile(path.join(install, 'skills', skill, 'SKILL.md'), 'utf8');
     for (const [, target] of text.matchAll(/\]\(([^)]+)\)/g)) {
       await readFile(path.resolve(install, 'skills', skill, target.split('#')[0]));
@@ -34,24 +34,24 @@ test('relocated plugin runs all commands with bundled dependencies and no global
   await git(ws.stateGitRoot, 'config', 'user.email', 'package@example.invalid');
   const cli = path.join(install, 'scripts/grind.mjs');
   const run = async (...args) => JSON.parse((await exec(process.execPath, [cli, ...args, '--workspace', ws.root, '--json'], { cwd: temp })).stdout);
-  assert.equal((await run('create', 'cold')).data.id, 'cold');
+  await writeInitiative(ws, 'cold');
   assert.equal((await run('save', 'cold', '--message', 'initial')).data.saved, true);
   assert.equal((await run('save', 'cold', '--message', 'no-op')).data.saved, false);
   assert.equal((await run('list')).data.initiatives.length, 1);
   const status = await run('status', 'cold');
   assert.equal(status.ok, true);
-  await writeInitiative(ws, 'closed', { ledger: closedLedger() });
-  await writeInitiative(ws, 'app/mismatch', { ledger: openLedger([{ path: 'app', branch: 'other' }]) });
+  await writeInitiative(ws, 'other');
+  await writeInitiative(ws, 'app/mismatch', { ledger: ledgerText([{ path: 'app', branch: 'other' }]) });
   const checkout = await makeCheckout(ws, 'app');
   const snapshot = async () => JSON.stringify([
     await git(ws.stateGitRoot, 'status', '--porcelain'),
     await git(ws.stateGitRoot, 'rev-parse', 'HEAD'),
     await git(checkout, 'status', '--porcelain'),
     await git(checkout, 'branch', '--show-current'),
-    await readFile(path.join(ws.initiativesDir, 'closed', 'ledger.md'), 'utf8'),
+    await readFile(path.join(ws.initiativesDir, 'other', 'ledger.md'), 'utf8'),
   ]);
   const before = await snapshot();
-  assert.equal((await run('status', 'closed')).data.inspection.state.status, 'closed');
+  assert.equal((await run('status', 'other')).data.inspection.state.next_action, 'Keep doing it');
   assert.equal((await run('status', 'app/mismatch')).data.inspection.repositories[0].observed.path, null);
   assert.equal(await snapshot(), before);
 
@@ -61,8 +61,8 @@ test('relocated plugin runs all commands with bundled dependencies and no global
   await git(lifecycle.stateGitRoot, 'config', 'user.email', 'package@example.invalid');
   const app = await makeCheckout(lifecycle, 'repo');
   await git(app, 'branch', 'feature');
-  await writeInitiative(lifecycle, 'alpha', { ledger: openLedger([{ path: 'repo', branch: 'main' }]) });
-  await writeInitiative(lifecycle, 'beta', { ledger: openLedger([{ path: 'repo', branch: 'feature' }]) });
+  await writeInitiative(lifecycle, 'alpha', { ledger: ledgerText([{ path: 'repo', branch: 'main' }]) });
+  await writeInitiative(lifecycle, 'beta', { ledger: ledgerText([{ path: 'repo', branch: 'feature' }]) });
   await commitState(lifecycle, 'two initiatives');
   const invoke = async (cwd, ...args) => {
     try {
@@ -84,15 +84,12 @@ test('relocated plugin runs all commands with bundled dependencies and no global
   assert.equal((await invoke(app, 'status')).data.owner.id, 'beta');
   assert.equal((await invoke(temp, 'save', 'beta', '--message', 'note')).data.saved, true);
 
-  const close = ['close', 'beta', '--outcome', 'delivered', '--result', 'release/v1', '--notes', 'handled', '--date', '2026-01-01'];
-  assert.equal((await invoke(temp, ...close)).error.code, 'PENDING_NOTES');
   assert.equal((await invoke(temp, 'note', 'done', 'n1', '--init', 'beta')).data.id, 'n1');
-  assert.equal((await invoke(temp, ...close)).data.status, 'closed');
-  await git(app, 'checkout', '-q', '--detach');
-  const archived = await invoke(temp, 'archive', 'beta');
-  assert.equal(archived.ok, true, JSON.stringify(archived));
-  assert.equal(archived.data.archivedId, '_archive/beta');
-  assert.match(await readFile(path.join(lifecycle.initiativesDir, '_archive', 'beta', 'ledger.md'), 'utf8'), /release\/v1/);
+  const logged = await invoke(app, 'log', 'packaged entry');
+  assert.equal(logged.data.id, 'beta', JSON.stringify(logged));
+  assert.match(await readFile(path.join(lifecycle.initiativesDir, 'beta', 'ledger.md'), 'utf8'), /\(repo@feature \w+\) packaged entry\n$/);
+  assert.equal((await invoke(temp, 'archive', 'beta')).error.code, 'ARCHIVE_BLOCKED');
+  assert.deepEqual((await invoke(temp, 'migrate-schema', '--dry-run')).data.migrated, []);
 });
 
 
@@ -124,7 +121,7 @@ test('relocated dashboard starts, serves its assets and data, and stops on SIGTE
       }
     });
   });
-  assert.match(await (await fetch(url)).text(), /Grind — Desk &amp; Memory/);
+  assert.match(await (await fetch(url)).text(), /Grind — Inits &amp; Memory/);
   assert.match(await (await fetch(url + 'app.js')).text(), /clipboard.writeText/);
   assert.equal((await (await fetch(url + 'api')).json()).initiatives[0].id, 'dashboard');
   child.kill('SIGTERM');

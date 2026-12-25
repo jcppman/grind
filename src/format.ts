@@ -1,8 +1,10 @@
-import type { InitiativeWorktreeRemoval, PruneResult } from './worktree-cleanup.ts';
+import type { PruneResult } from './worktree-cleanup.ts';
 import type { CheckoutKind } from './checkouts.ts';
 import type { ListResult, StatusResult } from './commands.ts';
 import type { Diagnostic } from './errors.ts';
 import type { InitiativeInspection } from './inspect.ts';
+import { ARCHIVE_AFTER_DAYS } from './lifecycle-commands.ts';
+import type { MigrationResult } from './migrate.ts';
 import type { ListedNote } from './notes.ts';
 import type { RepositoryInitiative, RepositoryStatus, SwitchResult, WorktreeResult } from './worktree.ts';
 
@@ -18,7 +20,6 @@ export interface FormatOptions {
 const ANSI = {
   bold: '\u001B[1m',
   cyan: '\u001B[36m',
-  green: '\u001B[32m',
   yellow: '\u001B[33m',
   red: '\u001B[31m',
   reset: '\u001B[0m',
@@ -28,10 +29,10 @@ function useColor(options: FormatOptions): boolean {
   return options.color ?? Boolean(process.stdout.isTTY && process.env['NO_COLOR'] === undefined);
 }
 
-function initiativeHeading(id: string, status: string, options: FormatOptions): string {
-  if (!useColor(options)) return `${id}  [${status}]`;
-  const statusColor = status === 'open' ? ANSI.green : status === 'closed' ? ANSI.cyan : status === 'malformed' ? ANSI.red : ANSI.yellow;
-  return `${ANSI.bold}${ANSI.cyan}${id}${ANSI.reset}  ${statusColor}[${status}]${ANSI.reset}`;
+function initiativeHeading(id: string, marker: string | null, options: FormatOptions): string {
+  const suffix = marker === null ? '' : `  [${marker}]`;
+  if (!useColor(options)) return `${id}${suffix}`;
+  return `${ANSI.bold}${ANSI.cyan}${id}${ANSI.reset}${marker === null ? '' : `${marker === 'archived' ? ANSI.yellow : ANSI.red}${suffix}${ANSI.reset}`}`;
 }
 
 function outputWidth(options: FormatOptions): number {
@@ -74,7 +75,7 @@ function field(label: string, value: string, width: number, indent = '  '): stri
 }
 
 function readableTimestamp(value: string | null): string {
-  if (value === null) return '?';
+  if (value === null) return 'never';
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
   return match ? `${match[1]} ${match[2]} ${match[3]}` : value;
 }
@@ -86,18 +87,9 @@ function diagnosticsBlock(diagnostics: readonly Diagnostic[], width: number, ind
 }
 
 function listSummary(result: ListResult): string {
-  const counts = new Map<string, number>();
-  for (const item of result.initiatives) {
-    const status = item.status ?? 'malformed';
-    counts.set(status, (counts.get(status) ?? 0) + 1);
-  }
   const total = result.initiatives.length;
-  if (counts.size === 1) {
-    const [status, count] = counts.entries().next().value as [string, number];
-    return `${count} ${status} initiative${count === 1 ? '' : 's'}`;
-  }
-  const breakdown = [...counts].map(([status, count]) => `${count} ${status}`).join(', ');
-  return `${total} initiatives (${breakdown})`;
+  const malformed = result.initiatives.filter((item) => item.malformed).length;
+  return `${total} initiative${total === 1 ? '' : 's'}${malformed === 0 ? '' : ` (${malformed} malformed)`}`;
 }
 
 export function formatList(result: ListResult, options: FormatOptions = {}): string {
@@ -107,9 +99,8 @@ export function formatList(result: ListResult, options: FormatOptions = {}): str
   const summary = listSummary(result);
   lines.push(useColor(options) ? `${ANSI.bold}${summary}${ANSI.reset}` : summary);
   for (const item of result.initiatives) {
-    lines.push('', initiativeHeading(item.id, item.status ?? 'malformed', options));
+    lines.push('', initiativeHeading(item.id, item.malformed ? 'malformed' : null, options));
     if (item.roadmap) lines.push(...field('Roadmap', item.roadmap.id, width));
-    if (item.current_task) lines.push(...field('Task', item.current_task, width));
     if (item.next_action) lines.push(...field('Next', item.next_action, width));
     if (item.result) lines.push(...field('Result', item.result, width));
     lines.push(...field('Updated', readableTimestamp(item.updated_at), width));
@@ -125,19 +116,14 @@ export function formatList(result: ListResult, options: FormatOptions = {}): str
 function formatInspection(inspection: InitiativeInspection, width: number, options: FormatOptions): string[] {
   const lines: string[] = [];
   const state = inspection.state;
-  const status = state?.status ?? (inspection.legacy ? 'legacy' : 'malformed');
-  lines.push(`${initiativeHeading(inspection.id, status, options)}${inspection.archived ? ' archived' : ''}`);
-  lines.push(...field('Folder', inspection.dir, width));
+  const marker = state === null ? (inspection.legacy ? 'legacy' : 'malformed') : inspection.archived ? 'archived' : null;
+  lines.push(initiativeHeading(inspection.id, marker, options));
+  lines.push(...field(inspection.shape === 'file' ? 'File' : 'Folder', inspection.dir, width));
   if (inspection.roadmap) lines.push(...field('Roadmap', `${inspection.roadmap.id} (${inspection.roadmap.path})`, width));
   if (state) {
-    if (state.status === 'open') {
-      lines.push(...field('Phase', state.phase ?? '?', width));
-      lines.push(...field('Task', state.current_task ?? '?', width));
-      lines.push(...field('Next', state.next_action ?? '?', width));
-    } else {
-      lines.push(...field('Closed', `${state.closed?.date} (${state.closed?.outcome})`, width));
-      lines.push(...field('Result', state.result ?? '?', width));
-    }
+    if (state.next_action) lines.push(...field('Next', state.next_action, width));
+    if (state.result) lines.push(...field('Result', state.result, width));
+    if (state.refs.length > 0) lines.push(...field('Refs', state.refs.join(', '), width));
     lines.push(...field('Updated', readableTimestamp(state.updated_at), width));
   }
   lines.push('', 'Artifacts');
@@ -167,7 +153,7 @@ function location(dir: string | null, kind: CheckoutKind | null): string {
 function repositoryInitiative(item: RepositoryInitiative, width: number): string[] {
   return [
     ...field(item.id, `${item.branch}: ${location(item.path, item.kind)}`, width),
-    ...(item.current_task ? field('', item.current_task, width, '    ') : []),
+    ...(item.next_action ? field('', item.next_action, width, '    ') : []),
   ];
 }
 
@@ -176,7 +162,6 @@ function formatRepositoryStatus(result: RepositoryStatus, width: number, options
   lines.push(...field('Checkout', `${result.checkout.path} (${result.checkout.kind}) on ${result.checkout.branch ?? 'detached HEAD'}`, width));
   if (result.owner) {
     lines.push(...field('Init', result.owner.id, width));
-    if (result.owner.current_task) lines.push(...field('Task', result.owner.current_task, width));
     if (result.owner.next_action) lines.push(...field('Next', result.owner.next_action, width));
   } else {
     lines.push(...field('Init', result.owners.length > 1 ? `ambiguous: ${result.owners.join(', ')}` : 'none owns this branch', width));
@@ -196,8 +181,9 @@ export function formatStatus(result: StatusResult, options: FormatOptions = {}):
   for (const operation of result.pendingOperations) {
     lines.push(...field('Pending', `${operation.kind} operation ${operation.id}: ${operation.step}`, width));
   }
-  if (result.inspection.state?.status === 'closed' && !result.inspection.archived) {
-    lines.push(...field('Archive', result.archiveEligibility.eligible ? 'eligible' : result.archiveEligibility.blockers.join('; '), width));
+  const { idleDays, blockers } = result.archive;
+  if (!result.inspection.archived && idleDays !== null && idleDays >= ARCHIVE_AFTER_DAYS) {
+    lines.push(...field('Archive', blockers.length === 0 ? `idle for ${idleDays} days; grind archive checks GitHub` : blockers.join('; '), width));
   }
   return lines.join('\n');
 }
@@ -229,7 +215,7 @@ export function formatSwitch(result: SwitchResult): string {
 export function formatRepositoryInitiatives(result: RepositoryStatus, options: FormatOptions = {}): string {
   const width = outputWidth(options);
   const all = [...(result.owner ? [result.owner] : []), ...result.initiatives];
-  if (all.length === 0) return `No open init tracks ${result.repository}.`;
+  if (all.length === 0) return `No init tracks a branch of ${result.repository}.`;
   return [`Inits tracking ${result.repository}`, ...all.flatMap((item) => repositoryInitiative(item, width))].join('\n');
 }
 
@@ -250,12 +236,6 @@ function mb(kb: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-export function formatRemovedWorktrees(result: InitiativeWorktreeRemoval): string {
-  const lines = result.removed.map((item) => `Removed worktree ${item.path} (${item.branch})`);
-  lines.push(...result.skipped.map((item) => `Kept worktree ${item.path === '' ? '' : `${item.path} `}(${item.branch ?? 'detached'}): ${item.reasons.join('; ')}`));
-  return lines.length === 0 ? 'No linked worktrees to remove.' : lines.join('\n');
-}
-
 export function formatPrune(result: PruneResult): string {
   const lines = result.candidates.map((item) => `${result.dryRun ? 'Would remove' : 'Candidate'} ${item.path} (${item.branch ?? 'detached'}, ${mb(item.sizeKb)}): ${item.reason}`);
   lines.push(...result.failed.map((item) => `Failed to remove ${item.path}: ${item.reasons.join('; ')}`));
@@ -263,5 +243,12 @@ export function formatPrune(result: PruneResult): string {
   lines.push(result.dryRun
     ? `${result.candidates.length} worktree(s) reclaimable, ${mb(result.totalKb)} in total (dry run; nothing removed).`
     : `Removed ${result.removed.length} of ${result.candidates.length} worktree(s), reclaimed ${mb(result.reclaimedKb)}.`);
+  return lines.join('\n');
+}
+
+export function formatMigration(result: MigrationResult): string {
+  const lines = result.migrated.map((item) => `${item.id}: ${result.dryRun ? 'would remove' : 'removed'} ${item.removed.join(', ')}${item.closure === null ? '' : `; ${result.dryRun ? 'would log' : 'logged'} "${item.closure}"`}`);
+  lines.push(...result.failed.map((item) => `${item.id}: left unchanged: ${item.error}`));
+  lines.push(`${result.migrated.length} init(s) ${result.dryRun ? 'would change' : 'changed'}, ${result.unchanged} already current, ${result.failed.length} left for manual repair.${result.dryRun ? ' Dry run; nothing was written.' : ' Review the changes with git diff and commit them.'}`);
   return lines.join('\n');
 }

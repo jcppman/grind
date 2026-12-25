@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readInitiative } from './artifacts.ts';
+import { listInitiatives } from './discovery.ts';
 import { toPosix } from './paths.ts';
-import { INTENT, makeSymlink, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
+import { INTENT, makeSymlink, makeTempWorkspace, ledgerText, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 
 const codes = (diags: { code: string }[]) => diags.map((d) => d.code).sort();
@@ -39,7 +40,7 @@ test('reads typed split documents and nested indexes, preserving content', async
   const specDoc = record.documents.find((d) => d.relativePath === 'spec.md');
   assert.equal(specDoc?.frontmatter.raw, spec);
   assert.deepEqual(specDoc?.frontmatter.data?.['custom'], { keep: 'me' });
-  assert.equal(record.ledgerState?.state?.status, 'open');
+  assert.equal(record.ledgerState?.state?.next_action, 'Keep doing it');
   assert.equal(await readFile(path.join(dir, 'spec.md'), 'utf8'), spec);
 });
 
@@ -73,7 +74,7 @@ test('type mismatches and malformed frontmatter are surfaced without dropping do
   t.after(() => ws.cleanup());
   const dir = await writeInitiative(ws, 'app/odd', {
     intent: INTENT.replace('Intent', 'Specification'),
-    ledger: openLedger().replace('type: Initiative Ledger', 'type: [oops'),
+    ledger: ledgerText().replace('type: Initiative Ledger', 'type: [oops'),
   });
   const record = await readInitiative(dir);
   assert.ok(record.diagnostics.some((d) => d.code === 'TYPE_MISMATCH'));
@@ -92,4 +93,16 @@ test('supporting intents are valid documents but nested roots are rejected', asy
   assert.deepEqual(record.diagnostics.map((d) => [d.code, toPosix(path.relative(dir, d.path ?? ''))]), [
     ['NESTED_ROOT', 'milestones/02/intent.md'],
   ]);
+});
+
+test('a folder init needs only its ledger, which then carries the roadmap', async (t) => {
+  const ws = await makeTempWorkspace();
+  t.after(ws.cleanup);
+  await writeFile(path.join(ws.stateDir, 'product.md'), '---\ntype: Roadmap\ngrind:\n  id: product\n---\n# Product\n');
+  const dir = await writeInitiative(ws, 'app/bare', { index: null, intent: null, ledger: ledgerText([], { frontmatter: '  roadmap: product\n' }) });
+  const workspace = await loadWorkspace({ cwd: ws.root });
+  const record = await readInitiative(dir, { workspace });
+  assert.deepEqual(record.diagnostics, []);
+  assert.equal(record.roadmap?.id, 'product');
+  assert.deepEqual((await listInitiatives(workspace.initiativesDir)).entries.map((entry) => [entry.id, entry.shape]), [['app/bare', 'folder']]);
 });

@@ -1,6 +1,6 @@
 {
   "name": "grind",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "description": "Resume development initiatives from private, versioned records.",
   "author": {
     "name": "Chriest Yu"
@@ -8,7 +8,7 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Grind",
-    "shortDescription": "Create, resume, close, and archive initiatives.",
+    "shortDescription": "Log, resume, and archive development initiatives.",
     "longDescription": "Grind keeps initiative intent and checkpoints in a private state repository and checks them against live Git state.",
     "developerName": "Chriest Yu",
     "category": "Productivity",

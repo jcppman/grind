@@ -145,7 +145,7 @@ async function noteOwner(context: CommandContext, repositoryPath: string, branch
   throw new GrindError(
     owners.length === 0 ? 'INITIATIVE_UNRESOLVED' : 'INITIATIVE_AMBIGUOUS',
     owners.length === 0
-      ? `No open initiative owns ${branch === null ? 'a detached HEAD' : `branch ${branch}`} of ${repositoryPath}; pass --init`
+      ? `No initiative owns ${branch === null ? 'a detached HEAD' : `branch ${branch}`} of ${repositoryPath}; pass --init`
       : `Branch ${branch} of ${repositoryPath} is owned by several initiatives (${owners.map((owner) => owner.id).join(', ')}); pass --init`,
     { repository: repositoryPath, branch, candidates: owners.map((owner) => owner.id) },
   );

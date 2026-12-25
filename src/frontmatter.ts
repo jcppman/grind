@@ -1,4 +1,4 @@
-import { parse as parseYaml, parseDocument, type Document } from 'yaml';
+import { isScalar, parse as parseYaml, parseDocument, type Document } from 'yaml';
 
 export interface Frontmatter {
   /** Parsed YAML mapping, or null when the file has no frontmatter block. */
@@ -68,14 +68,30 @@ export function getString(record: Record<string, unknown>, key: string): string 
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-/** Applies `edit` to the frontmatter YAML, keeping its comments and formatting and the body unchanged. */
-export function editFrontmatter(raw: string, edit: (document: Document) => void): string {
+/** The text around the frontmatter YAML of a record, which `raw` equals when joined. */
+export function splitFrontmatter(raw: string): { open: string; yaml: string; rest: string } {
   const open = OPEN.exec(raw);
   const afterOpen = open ? raw.slice(open[0].length) : '';
   const close = open ? /^---[ \t]*(?:\r?\n|$)/m.exec(afterOpen) : null;
   if (!open || !close) throw new Error('File has no closed frontmatter block');
-  const document = parseDocument(afterOpen.slice(0, close.index));
+  return { open: open[0], yaml: afterOpen.slice(0, close.index), rest: afterOpen.slice(close.index) };
+}
+
+/** Applies `edit` to the frontmatter YAML, keeping its comments and the body unchanged. */
+export function editFrontmatter(raw: string, edit: (document: Document) => void): string {
+  const { open, yaml, rest } = splitFrontmatter(raw);
+  const document = parseDocument(yaml);
   if (document.errors.length > 0) throw new Error(`Invalid YAML frontmatter: ${document.errors[0]?.message}`);
   edit(document);
-  return `${open[0]}${String(document)}${afterOpen.slice(close.index)}`;
+  return `${open}${String(document)}${rest}`;
+}
+
+/** Sets `grind.updated_at`, leaving every other byte as it was when the field already exists. */
+export function stampUpdatedAt(raw: string, timestamp: string): string {
+  const { open, yaml, rest } = splitFrontmatter(raw);
+  const node = parseDocument(yaml).getIn(['grind', 'updated_at'], true);
+  if (isScalar(node) && node.source && node.range) {
+    return `${open}${yaml.slice(0, node.range[0])}${timestamp}${yaml.slice(node.range[1])}${rest}`;
+  }
+  return editFrontmatter(raw, (document) => document.setIn(['grind', 'updated_at'], timestamp));
 }

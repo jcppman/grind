@@ -122,7 +122,7 @@ An explicit user selection takes precedence. Do not reload every turn.
 ### Context loading
 
 Run the matching plugin CLI's `context [initiative] --json`, with `--workspace`
-when needed. It resolves the init, assembles intent and ledger without summarizing,
+when needed. It resolves the init, assembles its file or its intent and ledger without summarizing,
 extracts mandatory index sections, and reports where each recorded branch is checked
 out, HEAD commits, review notes, lifecycle operations, and diagnostics. `complete: false`
 requires resolving missing or malformed context before substantive work. Code and
@@ -131,10 +131,10 @@ Git remain authoritative over recorded prose.
 Report the selected init, discrepancies, candidate next action, and unresolved
 decisions. Load detailed specs and plans for the chosen topic, not merely because
 the ledger mentions them. Context alone does not fetch, create worktrees, switch
-branches, reopen, process notes, save a checkpoint, or execute the next action.
-Closed inits remain readable. Their repository tracking is historical and does not
-block an open init using the same branch. Reopening requires that no open init owns
-the tracked branches.
+branches, process notes, write to the init, or execute the next action.
+When several inits record the same branch, resolution reports them as ambiguous: name
+the init you mean, and remove the branch from those that no longer use it. Archived
+inits never own a branch.
 
 Ambiguity and malformed state are surfaced
 rather than guessed. Explicit invocation
@@ -144,26 +144,18 @@ one candidate exists the skill may select it. No records are migrated during rea
 ### Prepare an initiative
 
 `/grind:start <init> [task]` is the entry for "let's work on init X". It accepts a
-unique fragment of the init ID and offers a choice of open inits without one.
+unique fragment of the init ID and offers a choice of inits without one.
 
 1. Load context, including roadmap position and review notes.
-2. If the init is closed, ask whether to reopen it. Reopen by editing the ledger:
-   set `grind.status: open`, restore `phase`, `current_task`, and `next_action`
-   from `grind.resume`, remove `grind.closed`, `grind.result`, and `grind.resume`,
-   reset `grind.verified` to false when present, retain `grind.need_verify`,
-   and record the reopening under Lifecycle history. Save validates the result.
-3. For each repository with a recorded branch, get the working path from
+2. For each repository with a recorded branch, get the working path from
    `grind worktree`. Handle `CHECKOUT_HELD` under [Checkouts and worktrees](#checkouts-and-worktrees): inspect
    the returned path and existing authorization before asking again. An init with
    no recorded branch gets no branch or worktree until implementation needs one.
-4. Report the working path, the branch's state against its remote, review notes,
+3. Report the working path, the branch's state against its remote, review notes,
    discrepancies, and the next action.
-5. Before changing an outcome already marked `grind.verified: true`, reset it to
-   false and retain `grind.need_verify`. Follow the
-   [manual verification contract](lifecycle.md#manual-verification); bookkeeping
-   alone does not invalidate verification. Carry out an accompanying task in the worktree. Otherwise ask what the user
-   wants to do and wait; the ledger's next action is context, not an instruction
-   to execute. Do not process review notes or begin substantive work on a bare start.
+4. Carry out an accompanying task in the worktree. Otherwise ask what the user wants
+   to do and wait; the recorded next action is context, not an instruction to execute.
+   Do not process review notes or begin substantive work on a bare start.
 
 A substantive request accompanying context loading authorizes that requested work,
 not automatic execution of a different recorded task or unrelated checkout changes.

@@ -1,19 +1,18 @@
-import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { lstat, readdir, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { stringify } from 'yaml';
-import { isInitiativeRoot, isSingleFileInitiative } from './discovery.ts';
 import { readInitiative } from './artifacts.ts';
 import { checkChangedBlobs } from './blobs.ts';
 import type { CommandContext } from './commands.ts';
 import { GrindError, type Diagnostic } from './errors.ts';
-import { editFrontmatter } from './frontmatter.ts';
+import { editFrontmatter, stampUpdatedAt } from './frontmatter.ts';
 import { git } from './git.ts';
 import { ledgerFile, ownedPaths, type InitLocation } from './init-files.ts';
-import { isLane, SINGLE_FILE_INIT_TYPE, type Lane } from './ledger.ts';
-import { isContainedRelativePath, pathsBelow, resolveWithin, toPosix } from './paths.ts';
+import { pathsBelow, toPosix } from './paths.ts';
 import { assertNoPendingOperation, atomicWriteFile, withLifecycleLocks } from './operations.ts';
 import { resolveInitiative } from './resolve.ts';
-import { findNestedWorkspaceConfig, type Workspace } from './workspace.ts';
+import type { Workspace } from './workspace.ts';
 
 export async function checkedGit(root: string, ...args: string[]): Promise<string> {
   const result = await git(args, root);
@@ -54,63 +53,6 @@ async function rejectNestedRepositories(dir: string): Promise<void> {
   }
 }
 
-export async function createCommand(context: CommandContext, name: string, scope?: string) {
-  if (!name.trim() || name === '.' || name === '..' || /[/\\\x00-\x1f]/.test(name) || name === '_archive') {
-    throw new GrindError('USAGE', 'Initiative name must be a single nonempty path component other than _archive');
-  }
-  const { workspace } = context;
-  let prefix = '';
-  if (scope !== undefined) {
-    const target = await resolveWithin(workspace.root, scope);
-    if (await findNestedWorkspaceConfig(workspace.root, target)) throw new GrindError('PATH_ESCAPE', 'Scope belongs to a nested workspace');
-    const info = await lstat(target).catch(() => null);
-    if (!info?.isDirectory()) throw new GrindError('USAGE', 'Scope must identify an existing workspace folder');
-    prefix = toPosix(path.relative(workspace.root, target));
-  }
-  const id = prefix ? `${prefix}/${name}` : name;
-  if (id.split('/').includes('_archive')) throw new GrindError('USAGE', '_archive is reserved');
-  return withStateLock(workspace, async () => {
-    const lexical = path.join(workspace.initiativesDir, id);
-    await rejectSymlinks(workspace.initiativesDir, lexical);
-    const dir = await resolveWithin(workspace.initiativesDir, id);
-    for (const ancestor of pathsBelow(workspace.initiativesDir, path.dirname(dir))) {
-      if (await isInitiativeRoot(ancestor)) {
-        throw new GrindError('INITIATIVE_EXISTS', `Cannot nest an initiative beneath ${ancestor}`);
-      }
-    }
-    await mkdir(path.dirname(dir), { recursive: true });
-    try {
-      await mkdir(dir);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new GrindError('INITIATIVE_EXISTS', `Destination already exists: ${dir}`);
-      throw error;
-    }
-    const ledger = {
-      type: 'Initiative Ledger',
-      grind: {
-        status: 'open',
-        updated_at: new Date().toISOString(),
-        phase: 'discovery',
-        current_task: 'Clarify the intended outcome',
-        next_action: 'Define the purpose and success criteria in intent.md',
-        repositories: [],
-      },
-    };
-    const files = {
-      'index.md': '# Initiative\n\n- [Intent](intent.md): purpose and outcome.\n- [Ledger](ledger.md): current state and next action.\n',
-      'intent.md': `---\ntype: Intent\ngrind:\n  root: true\n---\n\n# ${name}\n\n## Purpose\n\nDescribe the problem and intended outcome.\n\n## Success criteria\n\nDescribe how completion will be verified.\n`,
-      'ledger.md': `---\n${stringify(ledger)}---\n\n# Initiative Ledger\n\n## Working state\n\nInitiative created; intent needs elaboration.\n`,
-    };
-    try {
-      for (const [file, content] of Object.entries(files)) await writeFile(path.join(dir, file), content, { flag: 'wx' });
-      await validateForWrite(workspace, { dir, shape: 'folder' });
-    } catch (error) {
-      throw new GrindError('WRITE_FAILED', `Creation is incomplete at ${dir}; inspect it before retrying. ${(error as Error).message}`, { dir });
-    }
-    return { id, dir, created: Object.keys(files) };
-  });
-}
-
 export interface SaveOptions {
   allowBlobs?: boolean;
 }
@@ -137,8 +79,9 @@ export async function saveCommand(
       return { id: initiative.id, saved: false, commit: null, warnings: [] };
     }
     const { warnings } = await checkChangedBlobs(root, ownedPaths(initiative), { allowBlobs: options.allowBlobs === true });
-    await stampUpdatedAt(ledgerFile(initiative));
-    await checkedGit(root, 'add', '-A', '--', ...new Set([...pathspecs, literalPathspec(root, ledgerFile(initiative))]));
+    const ledger = ledgerFile(initiative);
+    await atomicWriteFile(ledger, stampUpdatedAt(await readFile(ledger, 'utf8'), currentTimestamp()));
+    await checkedGit(root, 'add', '-A', '--', ...new Set([...pathspecs, literalPathspec(root, ledger)]));
     const staged = await checkedGit(root, 'diff', '--cached', '--name-only', '-z');
     if (!staged) return { id: initiative.id, saved: false, commit: null, warnings };
     const result = await git(['commit', '-m', message], root);
@@ -146,126 +89,6 @@ export async function saveCommand(
       throw new GrindError('COMMIT_FAILED', 'Checkpoint commit failed. Files and staged changes are preserved; inspect git status and resolve the index before retrying.', { stderr: result.stderr, status: await checkedGit(root, 'status', '--porcelain') });
     }
     return { id: initiative.id, saved: true, commit: (await checkedGit(root, 'rev-parse', 'HEAD')).trim(), warnings };
-  });
-}
-
-export interface CreateFileInitOptions {
-  scope?: string;
-  lane?: Lane;
-  refs?: string[];
-  memories?: string[];
-  nextAction?: string;
-  commit?: boolean;
-}
-
-/** Creates a lightweight single-file init (`initiatives/<scope>/<name>.md`). */
-export async function createSingleFileCommand(
-  context: CommandContext,
-  name: string,
-  options: CreateFileInitOptions = {},
-): Promise<{ id: string; file: string; lane: Lane; committed: boolean; commit: string | null }> {
-  const slug = name.trim().replace(/\.md$/, '');
-  if (!slug || slug === '.' || slug === '..' || /[/\\\x00-\x1f]/.test(slug) || slug === '_archive') {
-    throw new GrindError('USAGE', 'Initiative name must be a single nonempty path component other than _archive');
-  }
-  const lane: Lane = options.lane ?? 'desk';
-  if (!isLane(lane)) throw new GrindError('USAGE', 'Lane must be desk, parked, or done');
-  const { workspace } = context;
-
-  let prefix = '';
-  if (options.scope !== undefined && options.scope.trim() !== '') {
-    const normalizedScope = toPosix(options.scope.trim()).replace(/^\/+|\/+$/g, '');
-    if (!isContainedRelativePath(normalizedScope) || normalizedScope.split('/').includes('_archive')) {
-      throw new GrindError('PATH_ESCAPE', 'Scope must be a safe relative path without _archive or ".."');
-    }
-    prefix = normalizedScope;
-  }
-  const id = prefix ? `${prefix}/${slug}` : slug;
-  if (id.split('/').includes('_archive')) throw new GrindError('USAGE', '_archive is reserved');
-
-  return withStateLock(workspace, async () => {
-    const fileRelative = `${id}.md`;
-    const lexical = path.join(workspace.initiativesDir, fileRelative);
-    await rejectSymlinks(workspace.initiativesDir, lexical);
-    const file = await resolveWithin(workspace.initiativesDir, fileRelative);
-    const folderCollision = await resolveWithin(workspace.initiativesDir, id);
-    if (await isInitiativeRoot(folderCollision)) {
-      throw new GrindError('INITIATIVE_EXISTS', `A folder initiative already exists at ${folderCollision}`);
-    }
-    if (await isSingleFileInitiative(file)) {
-      throw new GrindError('INITIATIVE_EXISTS', `A single-file initiative already exists at ${file}`);
-    }
-    for (const ancestor of pathsBelow(workspace.initiativesDir, path.dirname(file))) {
-      if (await isInitiativeRoot(ancestor)) {
-        throw new GrindError('INITIATIVE_EXISTS', `Cannot nest an initiative beneath ${ancestor}`);
-      }
-    }
-    await mkdir(path.dirname(file), { recursive: true });
-    const refs = (options.refs ?? []).map((r) => r.trim()).filter(Boolean);
-    const memories = (options.memories ?? []).map((m) => m.trim()).filter(Boolean);
-    const nextAction = options.nextAction?.trim() || null;
-    const frontmatter: Record<string, unknown> = {
-      type: SINGLE_FILE_INIT_TYPE,
-      grind: {
-        root: true,
-        lane,
-        updated_at: currentTimestamp(),
-        ...(refs.length > 0 ? { refs } : {}),
-        ...(memories.length > 0 ? { memories } : {}),
-        ...(nextAction !== null ? { next_action: nextAction } : {}),
-      },
-    };
-    const content = `---\n${stringify(frontmatter)}---\n\n# ${slug}\n\n`;
-    await writeFile(file, content, { flag: 'wx' });
-    await validateForWrite(workspace, { dir: file, shape: 'file' });
-
-    let committed = false;
-    let commit: string | null = null;
-    if (options.commit === true) {
-      const res = await commitScopedPath(workspace, file, `Create ${id} (${lane})`);
-      committed = res.committed;
-      commit = res.commit;
-    }
-    return { id, file, lane, committed, commit };
-  });
-}
-
-/** Moves an initiative between `desk`, `parked`, and `done` without enforcing heavy delivery closure rules. */
-export async function moveLaneCommand(
-  context: CommandContext,
-  identifier: string | undefined,
-  lane: Lane,
-  options: { commit?: boolean } = {},
-): Promise<{ id: string; lane: Lane; committed: boolean; commit: string | null; warning: string | null }> {
-  if (!isLane(lane)) throw new GrindError('USAGE', 'Lane must be desk, parked, or done');
-  const { workspace } = context;
-  return withStateLock(workspace, async () => {
-    const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
-    if (initiative.archived) throw new GrindError('UNSUPPORTED_OPERATION', 'Archived initiatives are read-only');
-    const targetFile = ledgerFile(initiative);
-    await rejectSymlinks(workspace.initiativesDir, targetFile);
-    const raw = await readFile(targetFile, 'utf8');
-    let updated: string;
-    try {
-      updated = editFrontmatter(raw, (document) => {
-        document.setIn(['grind', 'lane'], lane);
-        document.setIn(['grind', 'updated_at'], currentTimestamp());
-      });
-    } catch (error) {
-      throw new GrindError('ARTIFACT_INVALID', (error as Error).message);
-    }
-    await atomicWriteFile(targetFile, updated);
-    try {
-      await validateForWrite(workspace, initiative);
-    } catch (error) {
-      await atomicWriteFile(targetFile, raw);
-      throw error;
-    }
-    if (options.commit === false) {
-      return { id: initiative.id, lane, committed: false, commit: null, warning: null };
-    }
-    const res = await commitScopedPath(workspace, targetFile, `Move ${initiative.id} to ${lane}`);
-    return { id: initiative.id, lane, ...res };
   });
 }
 
@@ -289,7 +112,7 @@ export async function updateInitCommand(
         if (patch.nextAction !== undefined) {
           const trimmed = patch.nextAction.trim();
           if (trimmed) document.setIn(['grind', 'next_action'], trimmed);
-          else if (initiative.shape === 'file') document.deleteIn(['grind', 'next_action']);
+          else document.deleteIn(['grind', 'next_action']);
         }
         document.setIn(['grind', 'updated_at'], currentTimestamp());
       });
@@ -345,12 +168,39 @@ async function commitScopedPath(
   return { committed: true, commit: (await checkedGit(root, 'rev-parse', 'HEAD')).trim(), warning: null };
 }
 
+/**
+ * Commits one file on top of HEAD and returns the commit, leaving whatever else is staged alone.
+ * `undo` restores the file, and runs only when no commit was made.
+ */
+export async function isolatedCommit(root: string, file: string, message: string, undo: () => Promise<void>): Promise<string> {
+  const pathspec = literalPathspec(root, file);
+  const index = path.join(os.tmpdir(), `grind-commit-${process.pid}-${randomBytes(6).toString('hex')}.index`);
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: index };
+  const run = async (...args: string[]) => {
+    const result = await git(args, root, env);
+    if (!result.ok) throw new GrindError('GIT_ERROR', result.stderr.trim() || `git ${args[0]} failed`);
+  };
+  try {
+    if ((await git(['rev-parse', '--verify', 'HEAD'], root)).ok) await run('read-tree', 'HEAD');
+    await run('add', '--', pathspec);
+    const committed = await git(['commit', '-m', message], root, env);
+    if (!committed.ok) {
+      throw new GrindError('COMMIT_FAILED', 'State commit failed and its change was undone; resolve the failure and retry.', { stderr: committed.stderr });
+    }
+  } catch (error) {
+    await undo();
+    throw error;
+  } finally {
+    await rm(index, { force: true });
+  }
+  const refreshed = await git(['add', '--', pathspec], root);
+  if (!refreshed.ok) {
+    throw new GrindError('GIT_ERROR', `The change was committed, but the index of the state repository could not be refreshed; run git add ${file}`, { stderr: refreshed.stderr });
+  }
+  return (await checkedGit(root, 'rev-parse', 'HEAD')).trim();
+}
+
 /** The current time in the ledger's timestamp format. */
 export function currentTimestamp(now = new Date()): string {
   return now.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-async function stampUpdatedAt(ledger: string): Promise<void> {
-  const raw = await readFile(ledger, 'utf8');
-  await atomicWriteFile(ledger, editFrontmatter(raw, (document) => document.setIn(['grind', 'updated_at'], currentTimestamp())));
 }

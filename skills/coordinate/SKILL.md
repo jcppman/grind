@@ -15,9 +15,8 @@ Keep the substantive design or finding in its authoritative source document. Upd
 that document first if the user's request includes capturing it. Do not create a
 separate handoff file or duplicate the full design in the receiving ledger.
 
-Inspect the state repository's instructions and dirty/staged state. Re-read the
-receiving ledger immediately before editing, since its working session may have
-updated it. Add or update a dated coordination section containing:
+Append a dated entry to the receiving init with `grind log <init> -`, which leaves the
+rest of its file alone. It contains:
 
 - The source init and a relative link to the exact authoritative section.
 - The change or finding and why it affects the receiving init.
@@ -27,19 +26,20 @@ updated it. Add or update a dated coordination section containing:
 Keep the note proportionate. Preserve the receiver's working state, next action,
 repository tracking, verification evidence, and unrelated edits. A coordination
 note does not imply that the receiver accepted a proposal, implemented it, or must
-stop its current work. Do not rewrite its contracts or lifecycle state unless the
-user separately requested that change. Closed or archived targets require resolving
-the appropriate active destination rather than silently reopening or editing history.
+stop its current work. Do not rewrite its contracts unless the
+user separately requested that change. Archived inits are read-only: resolve the
+appropriate active destination instead.
 
-Check links and the diff, then follow the [save workflow](../save/SKILL.md) for each
-changed init. Do not include another session's unsaved edits in your checkpoint:
-if the scoped save would commit them, leave your note uncommitted and report that
-limitation. Record the save result honestly; a written note is not a saved checkpoint.
+`log` commits the whole file it appends to. Inspect the state repository first: if
+another session has unsaved edits in that file, use
+`grind contribute <init> --title <title>` instead, which commits only its own file.
+Follow the [save workflow](../save/SKILL.md) for source documents you changed, and
+report the results.
 
 ## Return the relay prompt
 
 Provide a concise, copyable prompt naming the receiving init, the coordination
-section in its ledger, and the linked source design. Ask its working session to
+entry in its log, and the linked source design. Ask its working session to
 check the proposal against current implementation, make appropriate adjustments
 within the user's scope, and record conclusions or conflicts in its ledger. Direct
 shared-design changes back to the authoritative source so the two records do not

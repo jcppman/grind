@@ -3,14 +3,14 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { resolveInitiative } from './resolve.ts';
-import { closedLedger, git, makeCheckout, makeSymlink, makeTempWorkspace, openLedger, writeInitiative, type TempWorkspace } from './test-helpers.ts';
+import { git, makeCheckout, makeSymlink, makeTempWorkspace, ledgerText, writeInitiative, type TempWorkspace } from './test-helpers.ts';
 import { loadWorkspace, type Workspace } from './workspace.ts';
 
 async function setup(t: { after: (fn: () => Promise<void>) => void }): Promise<{ ws: TempWorkspace; workspace: Workspace }> {
   const ws = await makeTempWorkspace();
   t.after(() => ws.cleanup());
-  await writeInitiative(ws, 'app/feature', { ledger: openLedger([{ path: 'app', branch: 'feature' }]) });
-  await writeInitiative(ws, 'app/other', { ledger: openLedger([{ path: 'app', branch: 'other' }]) });
+  await writeInitiative(ws, 'app/feature', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
+  await writeInitiative(ws, 'app/other', { ledger: ledgerText([{ path: 'app', branch: 'other' }]) });
   return { ws, workspace: await loadWorkspace({ cwd: ws.root }) };
 }
 
@@ -75,14 +75,14 @@ test('a tracked branch in the canonical checkout resolves', async (t) => {
 
 test('several owners of one branch are ambiguous; archived owners are ignored', async (t) => {
   const { ws, workspace } = await setup(t);
-  await writeInitiative(ws, 'app/dup', { ledger: openLedger([{ path: 'app', branch: 'feature' }]) });
+  await writeInitiative(ws, 'app/dup', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
   const checkout = await makeCheckout(ws, 'app', 'feature');
   await assert.rejects(resolveInitiative({ workspace, cwd: checkout }), (error: { code: string; details: { candidates: string[] } }) => {
     assert.equal(error.code, 'INITIATIVE_AMBIGUOUS');
     assert.deepEqual(error.details.candidates, ['app/dup', 'app/feature']);
     return true;
   });
-  await writeInitiative(ws, '_archive/app/old', { ledger: openLedger([{ path: 'app', branch: 'solo' }]) });
+  await writeInitiative(ws, '_archive/app/old', { ledger: ledgerText([{ path: 'app', branch: 'solo' }]) });
   await git(checkout, 'checkout', '-q', '-b', 'solo');
   await assert.rejects(resolveInitiative({ workspace, cwd: checkout }), { code: 'INITIATIVE_UNRESOLVED' });
 });
@@ -124,22 +124,4 @@ test('a root nested inside another initiative cannot be selected', async (t) => 
   const nested = await writeInitiative(ws, 'app/feature/nested');
   await assert.rejects(resolveInitiative({ workspace, cwd: nested }), { code: 'ARTIFACT_INVALID' });
   await assert.rejects(resolveInitiative({ workspace, cwd: ws.root, identifier: 'app/feature/nested' }), { code: 'ARTIFACT_INVALID' });
-});
-
-test('closed tracking does not compete with an open branch owner', async (t) => {
-  const { ws, workspace } = await setup(t);
-  await writeInitiative(ws, 'app/closed', { ledger: closedLedger([{ path: 'app', branch: 'feature' }]) });
-  const checkout = await makeCheckout(ws, 'app', 'feature');
-  const result = await resolveInitiative({ workspace, cwd: checkout });
-  assert.equal(result.initiative.id, 'app/feature');
-  assert.equal((await resolveInitiative({ workspace, cwd: checkout, identifier: 'app/closed' })).initiative.id, 'app/closed');
-});
-
-test('closed tracking alone does not implicitly claim a branch', async (t) => {
-  const ws = await makeTempWorkspace();
-  t.after(ws.cleanup);
-  await writeInitiative(ws, 'app/closed', { ledger: closedLedger([{ path: 'app', branch: 'feature' }]) });
-  const checkout = await makeCheckout(ws, 'app', 'feature');
-  const workspace = await loadWorkspace({ cwd: ws.root });
-  await assert.rejects(resolveInitiative({ workspace, cwd: checkout }), { code: 'INITIATIVE_UNRESOLVED' });
 });
