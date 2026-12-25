@@ -75,8 +75,8 @@ implement the fix.
 
 ## Reading review notes
 
-Notes are the user's review of the code, kept in the init's `notes.md` and committed
-with the init by `save`. `grind note add <file> <start> [end] <comment|->` records a
+Notes are the user's review of the code, kept in the init's `notes.md`, or in
+`<name>.notes.md` beside a single-file init, and committed with the init by `save`. `grind note add <file> <start> [end] <comment|->` records a
 note with the init owning the file's branch, wherever that branch is checked out;
 `--init` selects the init when no init or several own the branch. Each note is a
 heading with a short ID and a repository-qualified reference, the anchor line, and

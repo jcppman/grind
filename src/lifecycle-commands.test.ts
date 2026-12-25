@@ -26,7 +26,7 @@ test('close refuses unresolved notes as handled, keeps them when parked, and per
   assert.equal(closed.status, 'closed');
   assert.equal(await git(ws.stateGitRoot, 'log', '-1', '--pretty=%s'), 'Close app/work');
   assert.equal(await git(ws.stateGitRoot, 'status', '--porcelain'), '');
-  assert.deepEqual((await readNotes(dir)).map((note) => note.body), ['Revisit']);
+  assert.deepEqual((await readNotes({ dir, shape: 'folder' })).map((note) => note.body), ['Revisit']);
   const raw = await readFile(path.join(dir, 'ledger.md'), 'utf8');
   assert.match(raw, /### Closed 2026-06-01/);
   assert.deepEqual(validateLedger(parseFrontmatter(raw), 'ledger.md').diagnostics, []);

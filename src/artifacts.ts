@@ -5,8 +5,9 @@ import { readRoadmaps, resolveRoadmap, type RoadmapCatalog, type RoadmapDocument
 import { navigation } from './context-markdown.ts';
 import { diagnostic, type Diagnostic } from './errors.ts';
 import { getString, isRecord, parseFrontmatter, type Frontmatter } from './frontmatter.ts';
+import { notesFile, updatesFolder } from './init-files.ts';
 import { LEDGER_TYPE, parseOptionalStringList, SINGLE_FILE_INIT_TYPE, validateLedger, validateSingleFileInit, type LedgerValidation } from './ledger.ts';
-import { pathExists, toPosix } from './paths.ts';
+import { isDirectory, pathExists, toPosix } from './paths.ts';
 import type { Workspace } from './workspace.ts';
 
 export const INTENT_TYPE = 'Intent';
@@ -139,6 +140,13 @@ async function readSingleFileInitiative(
   };
   const ledgerState = validateSingleFileInit(frontmatter, file);
   diagnostics.push(...ledgerState.diagnostics);
+  const documents = [doc];
+  const location = { dir: file, shape: 'file' } as const;
+  const sidecars = [
+    ...((await isRegularFile(notesFile(location))) ? [notesFile(location)] : []),
+    ...((await isDirectory(updatesFolder(location))) ? await collectMarkdown(updatesFolder(location), diagnostics) : []),
+  ];
+  for (const item of sidecars) documents.push(await readDocument(path.dirname(file), item, diagnostics));
   const catalog = options.roadmapCatalog ?? (options.workspace ? await readRoadmaps(options.workspace.stateDir) : null);
   const roadmaps: RoadmapDocument[] = [];
   let roadmap: RoadmapDocument | null = null;
@@ -152,13 +160,17 @@ async function readSingleFileInitiative(
     shape: 'file',
     roadmap,
     roadmaps,
-    documents: [doc],
+    documents,
     index: null,
     intent: doc,
     ledger: doc,
     ledgerState,
     diagnostics,
   };
+}
+
+async function isRegularFile(file: string): Promise<boolean> {
+  return (await lstat(file).catch(() => null))?.isFile() ?? false;
 }
 
 async function collectMarkdown(dir: string, diagnostics: Diagnostic[]): Promise<string[]> {

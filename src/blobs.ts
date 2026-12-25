@@ -71,18 +71,17 @@ function parseChangedPaths(porcelainZ: string): string[] {
 }
 
 /**
- * Inspects newly introduced or modified files under `scopeDir` before staging.
+ * Inspects newly introduced or modified files under `scopes` before staging.
  * Blocks binary media/archive files unless `allowBlobs` is set, and warns on
  * ordinary text files over 256 KiB. Unchanged tracked blobs and deletions are ignored.
  */
 export async function checkChangedBlobs(
   stateGitRoot: string,
-  scopeDir: string,
+  scopes: readonly string[],
   options: BlobCheckOptions = {},
 ): Promise<BlobCheckResult> {
-  const relative = toPosix(path.relative(stateGitRoot, scopeDir));
-  const pathspec = `:(literal)${relative}`;
-  const status = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', pathspec], stateGitRoot);
+  const pathspecs = scopes.map((scope) => `:(literal)${toPosix(path.relative(stateGitRoot, scope))}`);
+  const status = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...pathspecs], stateGitRoot);
   if (!status.ok) throw new GrindError('GIT_ERROR', status.stderr.trim() || 'git status failed');
   const changed = parseChangedPaths(status.stdout);
   const blocked: BlockedBlob[] = [];

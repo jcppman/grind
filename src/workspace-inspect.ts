@@ -77,7 +77,7 @@ export async function inspectWorkspace(context: CommandContext, options: ListOpt
         } catch (error) { pullRequests.push({ url, status: 'unavailable', error: (error as Error).message }); }
       }
       const complete = (record.shape === 'file' ? Boolean(record.intent && loaded.state) : Boolean(record.intent && record.ledger && record.index && loaded.state)) && !hasErrors(loaded.diagnostics) && !linkDiagnostics.length;
-      initiatives.push({ id: entry.id, shape: entry.shape, state: loaded.state, complete, roadmap: loaded.roadmap, repositories, notes: (await readNotes(entry.dir)).length, pendingOperations: pendingOperations.filter(op => op.target === entry.id), diagnostics: loaded.diagnostics, linkDiagnostics, pullRequests });
+      initiatives.push({ id: entry.id, shape: entry.shape, state: loaded.state, complete, roadmap: loaded.roadmap, repositories, notes: (await readNotes(entry)).length, pendingOperations: pendingOperations.filter(op => op.target === entry.id), diagnostics: loaded.diagnostics, linkDiagnostics, pullRequests });
     } catch (error) {
       initiatives.push({ id: entry.id, complete: false, error: (error as Error).message });
     }

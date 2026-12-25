@@ -3,7 +3,7 @@ import path from 'node:path';
 import { contextCommand, type ContextResult } from '../context.ts';
 import { GrindError } from '../errors.ts';
 import { parseFrontmatter } from '../frontmatter.ts';
-import { NOTES_FILENAME } from '../notes.ts';
+import { notesFile } from '../init-files.ts';
 import { pathExists } from '../paths.ts';
 import { resolveInitiative } from '../resolve.ts';
 import type { Workspace } from '../workspace.ts';
@@ -139,7 +139,7 @@ export async function buildSnapshot(options: { workspace: Workspace | null; cwd:
       const file = path.join(options.workspace.root, name);
       if (await pathExists(file)) await add('instructions', await realpath(file));
     }
-    const notes = path.join(context.dir, NOTES_FILENAME);
+    const notes = notesFile(context);
     if (await pathExists(notes)) await add('notes', await realpath(notes));
   }
   for (const target of options.targets) {

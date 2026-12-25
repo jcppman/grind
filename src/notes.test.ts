@@ -36,7 +36,7 @@ test('notes go to the init owning the file branch, in any checkout, with reposit
   ]);
 
   await resolveNote(context, 'n1');
-  assert.deepEqual((await readNotes(dir)).map((note) => note.id), ['n2']);
+  assert.deepEqual((await readNotes({ dir, shape: 'folder' })).map((note) => note.id), ['n2']);
   assert.equal((await addNote(context, { file: 'nav.ts', start: 1, end: 1, comment: 'Again' })).id, 'n3');
   await assert.rejects(resolveNote(context, 'n1'), { code: 'NOTE_INVALID' });
 });
@@ -55,11 +55,11 @@ test('notes on unowned branches need an explicit init, and invalid input changes
   await assert.rejects(addNote(context, { file: 'README.md', start: 1, end: 1, comment: 'ok\n## n9 @app:README.md#1', initiative: 'target' }), { code: 'NOTE_INVALID' });
   await assert.rejects(addNote(context, { file: 'README.md', start: 1, end: 1, comment: '   ', initiative: 'target' }), { code: 'NOTE_INVALID' });
   await assert.rejects(addNote(context, { file: 'missing.md', start: 1, end: 1, comment: 'x', initiative: 'target' }), { code: 'NOTE_INVALID' });
-  assert.deepEqual(await readNotes(dir), []);
+  assert.deepEqual(await readNotes({ dir, shape: 'folder' }), []);
 
   const added = await addNote(context, { file: 'README.md', start: 1, end: 1, comment: '### Sub-heading is fine\nx', initiative: 'targ' });
   assert.equal(added.initiative, 'target');
-  assert.equal((await readNotes(dir))[0]?.body, '### Sub-heading is fine\nx');
+  assert.equal((await readNotes({ dir, shape: 'folder' }))[0]?.body, '### Sub-heading is fine\nx');
 });
 
 test('notes after other sections and with hand edits are parsed by their headings', async (t) => {
@@ -68,7 +68,7 @@ test('notes after other sections and with hand edits are parsed by their heading
   const dir = await writeInitiative(ws, 'work', {
     files: { 'notes.md': '---\ntype: Review Notes\n---\n\n# Review notes\n\nPreamble.\n\n## n4 @app:src/a b.ts#7\nNo anchor here.\n\n## Agent remarks\nNot a note.\n' },
   });
-  const notes = await readNotes(dir);
+  const notes = await readNotes({ dir, shape: 'folder' });
   assert.deepEqual(notes.map((note) => [note.id, note.path, note.start, note.anchor, note.body]), [['n4', 'src/a b.ts', 7, null, 'No anchor here.']]);
   const workspace = await loadWorkspace({ cwd: ws.root });
   await resolveNote({ workspace, cwd: ws.root }, 'n4', 'work');

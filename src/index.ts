@@ -7,6 +7,7 @@ export * from './errors.ts';
 export * from './commands.ts';
 export * from './format.ts';
 export * from './frontmatter.ts';
+export * from './init-files.ts';
 export * from './inspect.ts';
 export * from './git.ts';
 export * from './ledger.ts';

@@ -7,6 +7,7 @@ import { diagnostic, hasErrors, type Diagnostic } from './errors.ts';
 import { parseFrontmatter } from './frontmatter.ts';
 import { checkoutKind, repositoryCheckout } from './checkouts.ts';
 import { git } from './git.ts';
+import { updatesFolder } from './init-files.ts';
 import { inspectInitiative } from './inspect.ts';
 import { readMemories, type MemoryEntry } from './memories.ts';
 import { readNotes } from './notes.ts';
@@ -105,7 +106,7 @@ export async function contextCommand(context: CommandContext, identifier?: strin
   if (invokingCheckout && invokingCheckout.owners.length > 0 && !invokingCheckout.owners.includes(inspection.id)) {
     diagnostics.push(diagnostic('warning', 'INVOKING_CHECKOUT_ASSOCIATION', `Invoking checkout is on a branch of ${invokingCheckout.owners.join(', ')}; selected init is ${inspection.id}.`, invokingCheckout.path));
   }
-  const notes = await readNotes(inspection.dir);
+  const notes = await readNotes(inspection);
   let reviews: ReviewReference[] = [];
   try {
     reviews = await initiativeReviewReferences(context.workspace.root, inspection.id);
@@ -114,7 +115,7 @@ export async function contextCommand(context: CommandContext, identifier?: strin
   }
   const pendingOperations = (await pendingOperationSummaries(context.workspace)).filter(op => op.target === inspection.id || `_archive/${op.target}` === inspection.id);
   const contributions = record.documents
-    .filter((doc) => doc.relativePath.startsWith('updates/') && doc.relativePath.endsWith('.md'))
+    .filter((doc) => doc.path.startsWith(`${updatesFolder(inspection)}${path.sep}`))
     .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
     .filter((doc) => !seen.has(`${doc.path}#`))
     .map((doc) => {

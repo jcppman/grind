@@ -7,13 +7,13 @@ import { checkTextContent } from './blobs.ts';
 import type { CommandContext } from './commands.ts';
 import { GrindError, type Diagnostic } from './errors.ts';
 import { git } from './git.ts';
+import { updatesFolder } from './init-files.ts';
 import { assertNoPendingOperation } from './operations.ts';
 import { toPosix } from './paths.ts';
 import { resolveInitiative } from './resolve.ts';
 import { checkedGit, currentTimestamp, rejectSymlinks, withStateLock } from './writes.ts';
 
 export const CONTRIBUTION_TYPE = 'Contribution';
-export const UPDATES_FOLDER = 'updates';
 
 export interface ContributeInput {
   title: string;
@@ -88,8 +88,8 @@ export async function contributeCommand(
     await assertNoPendingOperation(workspace, initiative.id);
     if (initiative.archived) throw new GrindError('UNSUPPORTED_OPERATION', 'Archived initiatives are read-only');
     await rejectSymlinks(workspace.initiativesDir, initiative.dir);
-    const updatesDir = path.join(initiative.dir, UPDATES_FOLDER);
-    await rejectSymlinks(initiative.dir, updatesDir);
+    const updatesDir = updatesFolder(initiative);
+    await rejectSymlinks(workspace.initiativesDir, updatesDir);
     await mkdir(updatesDir, { recursive: true });
     const createdAt = currentTimestamp();
     const filename = `${compactTimestamp(createdAt)}-${slugify(title)}-${randomBytes(3).toString('hex')}.md`;
@@ -117,7 +117,7 @@ export async function contributeCommand(
     return {
       id: initiative.id,
       path: file,
-      relativePath: toPosix(path.relative(initiative.dir, file)),
+      relativePath: toPosix(path.relative(path.dirname(updatesDir), file)),
       commit: result.commit,
       warnings,
     };
