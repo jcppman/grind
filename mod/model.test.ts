@@ -14,8 +14,8 @@ test('a batch id is read only from the marker', () => {
 })
 
 test('the init summary tells who set the init, and a missing init apart', () => {
-  expect(initSummary({ state: 'resolved', initiative: 'demo', setBy: 'user', currentTask: null }, 0)).toBe('demo [you]')
-  expect(initSummary({ state: 'resolved', initiative: 'demo', setBy: 'agent', currentTask: 'x'.repeat(60) }, 2)).toBe(`demo [agent] · ${'x'.repeat(47)}… · review 2`)
+  expect(initSummary({ state: 'resolved', initiative: 'demo', setBy: 'user', nextAction: null }, 0)).toBe('demo [you]')
+  expect(initSummary({ state: 'resolved', initiative: 'demo', setBy: 'agent', nextAction: 'x'.repeat(60) }, 2)).toBe(`demo [agent] · ${'x'.repeat(47)}… · review 2`)
   expect(initSummary({ state: 'none', reason: 'none' }, 1)).toBe('no init · review 1')
   expect(initSummary({ state: 'unavailable', reason: 'broken' }, 0)).toBe('init unavailable')
 })

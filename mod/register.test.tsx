@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 const OK = (data: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify({ ok: true, data }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
-const DEMO = { state: 'resolved', initiative: 'demo', setBy: 'agent', currentTask: 'Review' }
+const DEMO = { state: 'resolved', initiative: 'demo', setBy: 'agent', nextAction: 'Review' }
 
 type Run = { argv: readonly string[]; stdin?: string; cwd?: string }
 type Host = { cwd?: () => string; cannotStart?: (run: Run) => boolean; watched?: Array<readonly string[]> }
@@ -91,7 +91,7 @@ test('the pane shows quotes safely, counts only comments that will be sent, and 
     value: e.key === 'view'
       ? { value: { shape: 'review-view-1', value: { sessionId: 's', draft, batches: [{ id: 'b-1-pending', submittedAt: '', comments: 1, delivery: { state: 'pending', rowUuid: null, resolution: { state: 'open' } } }] } }, version: 1 }
       : e.key === 'current'
-        ? { value: { shape: 'current-init-2', value: { state: 'resolved', initiative: 'demo', setBy: 'agent', currentTask: 'Review' } }, version: 1 }
+        ? { value: { shape: 'current-init-3', value: { state: 'resolved', initiative: 'demo', setBy: 'agent', nextAction: 'Review' } }, version: 1 }
         : { value: { shape: 'notice-1', value: '' }, version: 1 },
   }))
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -112,7 +112,7 @@ test('a control pressed after the draft changed acts on the draft it showed', as
   on('state.get', (_: unknown, e: { key: string }) => ({
     value: e.key === 'view'
       ? { value: { shape: 'review-view-1', value: { sessionId: 's', draft, batches: [] } }, version: 1 }
-      : { value: { shape: e.key === 'current' ? 'current-init-2' : 'notice-1', value: e.key === 'current' ? null : '' }, version: 1 },
+      : { value: { shape: e.key === 'current' ? 'current-init-3' : 'notice-1', value: e.key === 'current' ? null : '' }, version: 1 },
   }))
   on('state.set', () => ({ value: { isSet: true, version: 2 } }))
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })

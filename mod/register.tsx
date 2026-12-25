@@ -6,7 +6,7 @@ import type { BatchView, CurrentInit, ReviewView } from './types/index.d.ts'
 const PANE = 'grind-review'
 const SET_INIT = 'set-init'
 const view = atom({ plugin: 'grind', key: 'view' } as const, null, { shape: 'review-view-1' })
-const current = atom({ plugin: 'grind', key: 'current' } as const, null, { shape: 'current-init-2' })
+const current = atom({ plugin: 'grind', key: 'current' } as const, null, { shape: 'current-init-3' })
 const notice = atom({ plugin: 'grind', key: 'notice' } as const, '', { shape: 'notice-1' })
 
 type CliResult = { ok: true; data: any } | { ok: false; code: string; message: string }
@@ -221,7 +221,7 @@ export const register: Register = on => {
     await $.command.register({ name: 'grind-init', description: 'Set the init this session works on, or "none" to clear it', argumentHint: '<init|none>', immediate: true })
     await $.tool.register({
       name: SET_INIT,
-      description: 'Declare the Grind init (initiative) this session is working on, or clear it with null. Call it when you start or resume work on an init, switch to another init, or close the one you declared. The Grind review pane shows it, and new review drafts belong to it.',
+      description: 'Declare the Grind init (initiative) this session is working on, or clear it with null. Call it when you start or resume work on an init, or switch to another init. The Grind review pane shows it, and new review drafts belong to it.',
       inputSchema: {
         type: 'object',
         properties: { init: { type: ['string', 'null'], description: 'The init id or a unique fragment of it; null when the session no longer works on an init.' } },

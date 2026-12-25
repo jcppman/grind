@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import { watchStore } from './review-cli.ts';
 import { registerSession } from './review-store.ts';
-import { commitState, git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
+import { commitState, git, makeCheckout, makeTempWorkspace, ledgerText, writeInitiative } from './test-helpers.ts';
 
 const CLI = path.join(import.meta.dirname, 'cli.ts');
 
@@ -32,7 +32,7 @@ test('a session drafts, submits and delivers one batch; the init sees a referenc
   await git(ws.stateGitRoot, 'config', 'user.name', 'Review Test');
   await git(ws.stateGitRoot, 'config', 'user.email', 'review@example.invalid');
   const app = await makeCheckout(ws, 'app', 'feature');
-  await writeInitiative(ws, 'alpha', { ledger: openLedger([{ path: 'app', branch: 'feature' }]) });
+  await writeInitiative(ws, 'alpha', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
   await commitState(ws, 'alpha');
   const secret = 'PRIVATE-QUOTE-7c1f';
   const source = { kind: 'claude-reply', sessionId: 'sess-1', messageId: 'row-9' };
@@ -70,8 +70,8 @@ test('a session drafts, submits and delivers one batch; the init sees a referenc
   const withReview = await grind(env, app, ['context', 'alpha']);
   assert.deepEqual(withReview.json.data.reviews.map((review: { batch: string; comments: number }) => [review.batch, review.comments]), [[batch, 1]]);
   assert.ok(!JSON.stringify(withReview.json).includes(secret));
-  const close = await grind(env, app, ['close', 'alpha', '--outcome', 'delivered', '--result', 'done', '--notes', 'handled']);
-  assert.equal(close.json.error?.code, 'PENDING_NOTES');
+  const status = await grind(env, app, ['status', 'alpha']);
+  assert.ok(status.json.data.archive.blockers.includes('submitted review batches are unresolved'));
 
   assert.equal((await grind(env, app, ['save', 'alpha', '--message', 'checkpoint'])).code, 0);
   assert.equal(await git(ws.stateGitRoot, 'grep', '-c', secret, 'HEAD').catch(() => 'absent'), 'absent');

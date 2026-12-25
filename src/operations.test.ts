@@ -5,22 +5,22 @@ import { test } from 'node:test';
 import { initiativeStatus } from './commands.ts';
 import {
   assertNoPendingOperation,
-  newLifecycleOperation,
+  newArchiveOperation,
   readPendingOperations,
   withLifecycleLocks,
   writeOperation,
 } from './operations.ts';
-import { commitState, git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
+import { commitState, git, makeCheckout, makeTempWorkspace, ledgerText, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 import { saveCommand } from './writes.ts';
 
 test('operation journals are atomic, durable, and visible through status', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
-  await writeInitiative(ws, 'app/x', { ledger: openLedger([{ path: 'app', branch: 'feature' }]) });
+  await writeInitiative(ws, 'app/x', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
   await commitState(ws);
   const workspace = await loadWorkspace({ cwd: ws.root });
-  const operation = newLifecycleOperation('close', 'app/x', { outcome: 'delivered' });
+  const operation = newArchiveOperation('app/x', { source: 'x' });
   const file = await writeOperation(workspace, operation);
 
   assert.deepEqual((await readPendingOperations(workspace)).map((item) => item.id), [operation.id]);
@@ -35,7 +35,7 @@ test('pending operation blocks mutation of its initiative', async (t) => {
   const dir = await writeInitiative(ws, 'app/x');
   await commitState(ws);
   const workspace = await loadWorkspace({ cwd: ws.root });
-  await writeOperation(workspace, newLifecycleOperation('archive', 'app/x', {}));
+  await writeOperation(workspace, newArchiveOperation('app/x', {}));
   await writeFile(path.join(dir, 'intent.md'), '---\ntype: Intent\ngrind:\n  root: true\n---\n\n# changed\n');
 
   await assert.rejects(assertNoPendingOperation(workspace, 'app/x'), { code: 'OPERATION_PENDING' });
@@ -75,4 +75,14 @@ test('repository lock contention preserves an old lock for operator reconciliati
   assert.deepEqual(JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8')), owner);
   await rm(lock, { recursive: true });
   await withLifecycleLocks(workspace, [app], 'after-reconciliation', async () => {});
+});
+
+test('a journal left by the removed close command does not block anything', async (t) => {
+  const ws = await makeTempWorkspace();
+  t.after(ws.cleanup);
+  const workspace = await loadWorkspace({ cwd: ws.root });
+  const file = await writeOperation(workspace, newArchiveOperation('app/x', {}));
+  await writeFile(file, (await readFile(file, 'utf8')).replace('"archive"', '"close"'));
+  assert.deepEqual(await readPendingOperations(workspace), []);
+  await assertNoPendingOperation(workspace, 'app/x');
 });

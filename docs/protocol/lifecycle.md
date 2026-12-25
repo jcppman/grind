@@ -1,79 +1,59 @@
-# Closing and archiving
+# Finishing and archiving
 
-## Closing an initiative
+An init has no status. Nobody closes it, and no field says whether it is open: the
+branches, pull requests and issues it records already say so, and a copy goes stale.
 
-When the outcome is delivered, or the work is deliberately dropped:
+## Finishing an initiative
 
-1. Review initiative assets for durable knowledge that is not obvious from the code
-   itself, such as rationale, external constraints, or operational caveats. Distill
-   useful material into documentation in the relevant repository, checking it against
-   the actual repository state. Decide placement, format, and structure at closeout from each
-   repository's documentation conventions; this protocol does not prescribe them.
-   Avoid copying assets wholesale, restating code, or preserving superseded proposals
-   as current guidance. If nothing qualifies, no documentation change is needed.
-   Deliver any documentation changes through the repository's normal workflow before
-   finalizing closure, respecting existing authorization for external actions.
-2. For a delivered code outcome, verify that all required changes, including any
-   closeout documentation, are integrated into each repository's remote default
-   branch. Use a different final branch only when the user explicitly chose it.
-   Check the actual resulting code and PR destination, accounting for squash or
-   rebase merges; merged status or commit ancestry alone may be insufficient.
-   Record the verified target branch and revision in the ledger. A merge into an
-   intermediate epic or feature branch leaves the init open, even when another
-   init owns final integration. An approved PR handoff may finish a run without
-   closing the init. Keep release claims separate from source integration.
-3. Confirm each tracked PR is merged or abandoned and record its disposition in
-   the ledger. Abandoned required work cannot satisfy
-   delivered closure; deliberate abandonment requires the user's decision and the
-   abandoned outcome. Research-only inits close against their agreed non-code
-   outcome. These checks do not authorize merging, publishing, or changing scope.
-4. Prepare a valid checkpoint. Handle every review note, or choose the explicit
-   parked disposition to keep the remaining notes in `notes.md`.
-5. Apply the manual verification gate below.
-6. Run `grind close` with delivered or abandoned outcome, result location, and note
-   disposition. The CLI records the prior execution checkpoint in lifecycle history
-   and commits only the initiative state.
+When the outcome is delivered or the work is dropped:
 
-The folder stays where it is. A closed initiative can bounce back through QA
-feedback or a production regression; reopen it as described in [Prepare an initiative](execution.md#prepare-an-initiative).
+1. Move what must stay true to where it is kept true: a `memories/` note, or the
+   documentation of the repository concerned, checked against the actual code. Avoid
+   copying the log, restating code, or presenting superseded proposals as guidance. If
+   nothing qualifies, write nothing.
+2. Before you claim that code was delivered, verify that it is integrated into each
+   repository's remote default branch, or into another branch the user explicitly
+   chose. Check the resulting code and the pull request's base, accounting for squash
+   and rebase merges. A merge into an epic branch is an intermediate result.
+3. Log the outcome: what was delivered at which revision, or why the work stopped.
+   `grind.result` may hold a one-line summary, and `next_action` is best removed when
+   nothing remains.
+4. Resolve the review notes that were handled.
 
-## Manual verification
-
-When the user requests local verification before closure, set `grind.need_verify:
-true` and `grind.verified: false` in the ledger. Leave both fields absent for ordinary
-initiatives unless the user opts in. Do not disable the gate without their explicit
-request.
-
-For example, "require my local verification" enables the gate. "I tested this
-locally; it passes" permits setting `grind.verified: true` for the tested outcome.
-Record the user's confirmation, date, tested revisions or artifact, and scope in
-Lifecycle history. Ask for missing scope only when it is unclear what they tested.
-An agent's tests, review, merge, save, or generic request to close cannot establish
-user verification.
-
-While verification is pending, keep the init open and set its next action to the
-specific local check the user needs to perform. `grind close --outcome delivered`
-rejects `need_verify: true` unless `verified: true`. This gate supplements all
-integration and closure requirements above. Deliberate abandonment may close without
-verification and does not mark the outcome verified.
-
-Reset `grind.verified` to false before changing the tested outcome or reopening the
-init; retain `need_verify` and the prior confirmation in history. Unrelated ledger
-bookkeeping does not invalidate verification. The CLI validates the booleans and
-enforces the closure gate; agents must obtain the user's confirmation and invalidate
-stale verification rather than treating the editable fields as proof of identity.
+These steps do not authorize merging, publishing or changing scope. Continue the same
+init when work resumes on its branch; there is nothing to reopen.
 
 ## Archiving
 
-An initiative closed for more than 60 days is archived with `grind archive`: moved
-to `initiatives/_archive/<scope>/<name>/`, keeping its scope path, and committed.
-Pending operations, unresolved notes, missing repositories, destination collisions,
-and any owned branch that is still checked out block archival.
+`grind archive <init>` moves a finished init to `initiatives/_archive/<scope>/<name>`
+and commits the move. It is housekeeping and an agent may run it without asking. It
+refuses unless all of the following hold:
 
-Session-start inspection lists closed initiatives past the 60-day mark as ready
-to archive. Context loading only reports them. Perform eligible moves during an
-execution workflow, not merely because a session opened or context was requested.
+- `grind.updated_at` is more than 60 days old.
+- No unresolved review notes or unresolved review batches exist.
+- No recorded branch is checked out anywhere.
+- No other archive operation is pending, and the init has no malformed state.
+- GitHub shows that the work is finished.
 
-An archived initiative is read-only history. Work that resumes on the same
-subject is a new initiative whose `intent.md` links to the archived one, not a
-move back out of `_archive/`.
+The last check runs only here, through `gh`, and its answer is not stored. Every
+recorded branch and every GitHub URL in `refs` must be done:
+
+| Observed | Verdict |
+|---|---|
+| Every pull request of the branch merged into the default branch, ignoring closed ones before the latest | finished |
+| A referenced pull request merged into the default branch, or a referenced issue closed | finished |
+| An open pull request or issue | unfinished |
+| A branch that never had a pull request | unknown |
+| A pull request merged into another branch, such as an epic | unknown |
+| A latest pull request closed without merging | unknown |
+| A repository without a GitHub remote, or not checked out here | unknown |
+| GitHub cannot be read | unknown |
+| An init that records no branch, pull request or issue | unknown |
+
+`unknown` is never treated as finished, so the init stays where it is. That costs
+nothing: an init that is not archived is only a longer list. References to other
+trackers, such as a JIRA key, are not checked.
+
+`grind status <init>` shows what blocks archiving an init that has been idle for 60
+days, without asking GitHub. An archived init is read-only history. Work that resumes
+on the same subject starts a new init that links to the archived one.

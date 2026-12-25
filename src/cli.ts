@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { inspectWorkspace } from './workspace-inspect.ts';
 import { contextCommand, formatContext } from './context.ts';
 import { contributeCommand } from './contribute.ts';
-import { createCommand, createSingleFileCommand, moveLaneCommand, saveCommand } from './writes.ts';
+import { logCommand } from './log.ts';
+import { migrateSchemaCommand } from './migrate.ts';
+import { saveCommand } from './writes.ts';
 import { listCommand, statusCommand } from './commands.ts';
-import { archiveCommand, closeCommand } from './lifecycle-commands.ts';
+import { archiveCommand } from './lifecycle-commands.ts';
 import { GrindError, type ErrorCode } from './errors.ts';
-import { formatList, formatNotes, formatPrune, formatRemovedWorktrees, formatRepositoryInitiatives, formatStatus, formatSwitch, formatWorktree } from './format.ts';
-import { isLane, type Lane } from './ledger.ts';
+import { formatList, formatMigration, formatNotes, formatPrune, formatRepositoryInitiatives, formatStatus, formatSwitch, formatWorktree } from './format.ts';
 import { formatMemoryDetail, formatMemoryList, listMemoriesCommand, searchMemoriesCommand, showMemoryCommand } from './memories.ts';
 import { addNote, listNotes, resolveNote } from './notes.ts';
 import { pruneWorktreesCommand } from './worktree-cleanup.ts';
@@ -24,11 +25,19 @@ const DEFERRED_COMMANDS: Record<string, string> = {
   doctor: 'a future release',
 };
 
+const REMOVED_COMMANDS: Record<string, string> = {
+  start: 'use /grind:start, or grind worktree <initiative> for the working path',
+  create: 'grind log creates an init for the current branch; write initiatives/<scope>/<name>.md and run grind save for one without a branch',
+  close: 'an init is not closed; grind archive moves a finished one out of the way',
+  move: 'inits have no lane',
+};
+
 const USAGE = `Usage: grind <command> [options]
 
 Commands:
-  create <name>       create an initiative (--file for a single-file desk card)
-  move <init> <lane>  move an initiative to desk, parked, or done
+  log [<initiative>|.] <text|->  append a dated entry and commit it; without an
+                      init (or with "."), log to the one owning this branch or
+                      folder, creating initiatives/scratch/<branch>.md if none does
   memory <action>     list, search, or show workspace memories (list|search|show)
   worktree <initiative> print where its work lives, creating a worktree if needed
   worktree prune      remove finished worktrees under <workspace>/.worktrees
@@ -37,10 +46,9 @@ Commands:
   note add <file> <start> [end] <comment|->  record a review note
   note list [initiative]  list review notes
   note done <id>      resolve a review note
-  save [initiative]   validate and persist its prepared checkpoint
+  save [initiative]   validate and commit edits made to its files
   contribute [initiative] commit a standalone contribution without touching ledger.md
-  close [initiative]  mark it delivered or abandoned
-  archive [initiative] move eligible closed work to read-only history
+  archive [initiative] move a finished init idle for 60 days to read-only history
   dashboard           serve the local initiative dashboard
   list [scope]        list initiatives and their recorded state
   context [initiative] load complete read-only initiative context
@@ -49,35 +57,23 @@ Commands:
                       show the owning init and where the repository's inits live
   review <action>     private batch review drafts; see grind review help
   discuss <action>    bounded multi-agent discussions; see grind discuss help
+  migrate-schema      strip fields that inits no longer have; temporary
 
 Options:
   --workspace <dir>   directory containing grind-workspace.json
-  --scope <folder>    workspace-relative scope for create
   --repo <repository> repository for worktree when the init tracks several or none
   --init <initiative> initiative for note commands
   --force             switch even if the target worktree changed in the last few minutes
-  --open              list only open initiatives
-  --closed            list only closed initiatives
-  --lane <lane>       filter list by lane (desk|parked|done) or set lane for create --file
-  --file              create a lightweight single-file init instead of a folder
-  --refs <csv>        create --file: comma-separated external refs (JIRA keys / URLs)
-  --memories <csv>    create --file: comma-separated memory IDs to link
-  --next <text>       create --file: initial next action
-  --filter <text>     list only initiatives whose id, roadmap, phase, task,
+  --filter <text>     list only initiatives whose id, roadmap, refs, memories,
                       next action, or result contains the text
-  --message <text>    checkpoint commit message for save or contribute
+  --message <text>    commit message for save or contribute
   --title <text>      contribution title for contribute
   --body <text>       contribution body text for contribute
   --body-file <path>  file containing contribution body for contribute
   --revision <sha>    optional reviewed/tested revision for contribute
   --pr <url>          optional pull request URL for contribute
-  --allow-blobs       allow binary/media files in save, contribute, or close
-  --outcome <value>   delivered or abandoned for close
-  --result <text>     result location or summary for close
-  --notes <value>     handled or parked for close
-  --date <YYYY-MM-DD> closure date override
-  --remove-worktrees  close: afterwards remove the init's clean, pushed worktrees
-  --dry-run           worktree prune: list what would be removed, remove nothing
+  --allow-blobs       allow binary/media files in log, save, or contribute
+  --dry-run           worktree prune, migrate-schema: report changes, make none
   --idle-days <N>     worktree prune: treat worktrees idle this long as finished (default 14)
   --remote            read PR facts as jcppman (inspect only; no fetch)
   --json              emit one JSON envelope on stdout
@@ -85,11 +81,10 @@ Options:
 
 The canonical checkout of a repository belongs to the user; agents work in
 worktrees under <workspace>/.worktrees. Switch saves uncommitted work in labelled
-stashes and restores it on the other side. Close persists an outcome and archive
-moves eligible history after its retention period. Create writes templates; save
-stamps updated_at and commits a prepared checkpoint. Worktree removal never deletes
-dirty or unpushed worktrees, worktrees in use by a process, or branches; prune also
-skips branches owned by open inits.`;
+stashes and restores it on the other side. Archive asks GitHub whether every
+recorded branch and GitHub ref is done, and refuses when it cannot tell. Worktree
+removal never deletes dirty or unpushed worktrees, worktrees in use by a process,
+or branches; prune keeps an unmerged branch that an init records.`;
 
 export interface ParsedArgs {
   command: string | null;
@@ -97,22 +92,13 @@ export interface ParsedArgs {
   json: boolean;
   remote: boolean;
   help: boolean;
-  open: boolean;
-  closed: boolean;
   force: boolean;
-  file?: boolean;
-  lane?: string;
-  refs?: string;
-  memories?: string;
-  next?: string;
-  removeWorktrees?: boolean;
   allowBlobs?: boolean;
   dryRun?: boolean;
   idleDays?: number;
   workspace?: string;
   repo?: string;
   init?: string;
-  scope?: string;
   filter?: string;
   message?: string;
   title?: string;
@@ -120,24 +106,16 @@ export interface ParsedArgs {
   bodyFile?: string;
   revision?: string;
   pr?: string;
-  outcome?: string;
-  result?: string;
-  notes?: string;
-  date?: string;
 }
 
 export function parseArgs(argv: readonly string[]): ParsedArgs {
-  const parsed: ParsedArgs = { command: null, positional: [], json: false, remote: false, help: false, open: false, closed: false, force: false };
+  const parsed: ParsedArgs = { command: null, positional: [], json: false, remote: false, help: false, force: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] as string;
     if (arg === '--json') parsed.json = true;
     else if (arg === '--remote') parsed.remote = true;
     else if (arg === '--help' || arg === '-h') parsed.help = true;
-    else if (arg === '--open') parsed.open = true;
-    else if (arg === '--closed') parsed.closed = true;
     else if (arg === '--force') parsed.force = true;
-    else if (arg === '--file') parsed.file = true;
-    else if (arg === '--remove-worktrees') parsed.removeWorktrees = true;
     else if (arg === '--allow-blobs') parsed.allowBlobs = true;
     else if (arg === '--dry-run') parsed.dryRun = true;
     else if (arg === '--idle-days') {
@@ -153,12 +131,12 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       const value = argv[++i];
       if (value === undefined) throw new GrindError('USAGE', '--body-file requires a value');
       parsed.bodyFile = value;
-    } else if (['--scope', '--filter', '--lane', '--refs', '--memories', '--next', '--message', '--title', '--body', '--revision', '--pr', '--outcome', '--result', '--notes', '--date', '--repo', '--init'].includes(arg)) {
+    } else if (['--filter', '--message', '--title', '--body', '--revision', '--pr', '--repo', '--init'].includes(arg)) {
       const value = argv[++i];
       if (value === undefined) throw new GrindError('USAGE', `${arg} requires a value`);
-      parsed[arg.slice(2) as 'scope' | 'filter' | 'lane' | 'refs' | 'memories' | 'next' | 'message' | 'title' | 'body' | 'revision' | 'pr' | 'outcome' | 'result' | 'notes' | 'date' | 'repo' | 'init'] = value;
+      parsed[arg.slice(2) as 'filter' | 'message' | 'title' | 'body' | 'revision' | 'pr' | 'repo' | 'init'] = value;
     } else if (arg.startsWith('--workspace=')) parsed.workspace = arg.slice('--workspace='.length);
-    else if (arg === '-' && parsed.command === 'note') parsed.positional.push(arg);
+    else if (arg === '-' && (parsed.command === 'note' || parsed.command === 'log')) parsed.positional.push(arg);
     else if (arg.startsWith('-')) throw new GrindError('USAGE', `Unknown option ${arg}`);
     else if (parsed.command === null) parsed.command = arg;
     else parsed.positional.push(arg);
@@ -199,50 +177,38 @@ export async function run(argv: readonly string[]): Promise<number> {
         { command: args.command, increment },
       );
     }
-    if (args.command === 'start') {
-      throw new GrindError('USAGE', '"grind start" was removed; use /grind:start, or grind worktree <initiative> for the working path');
-    }
-    if (!['inspect', 'list', 'status', 'context', 'create', 'move', 'memory', 'worktree', 'switch', 'note', 'save', 'contribute', 'close', 'archive', 'dashboard'].includes(args.command)) {
+    const replacement = REMOVED_COMMANDS[args.command];
+    if (replacement !== undefined) throw new GrindError('USAGE', `"grind ${args.command}" was removed; ${replacement}`);
+    if (!['inspect', 'list', 'status', 'context', 'log', 'memory', 'worktree', 'switch', 'note', 'save', 'contribute', 'archive', 'dashboard', 'migrate-schema'].includes(args.command)) {
       throw new GrindError('USAGE', `Unknown command "${args.command}"`);
     }
-    const maxPositional = args.command === 'dashboard' ? 0 : (args.command === 'move' || args.command === 'memory') ? 2 : 1;
+    const maxPositional = ['dashboard', 'migrate-schema'].includes(args.command) ? 0 : ['log', 'memory'].includes(args.command) ? 2 : 1;
     if (args.command !== 'note' && args.positional.length > maxPositional) {
       throw new GrindError('USAGE', `Too many arguments for "grind ${args.command}"`);
     }
-    for (const [option, command] of [['scope', 'create'], ['file', 'create'], ['refs', 'create'], ['memories', 'create'], ['next', 'create'], ['filter', 'list'], ['title', 'contribute'], ['body', 'contribute'], ['bodyFile', 'contribute'], ['revision', 'contribute'], ['pr', 'contribute'], ['outcome', 'close'], ['result', 'close'], ['notes', 'close'], ['date', 'close'], ['repo', 'worktree'], ['init', 'note'], ['force', 'switch']] as const) {
+    for (const [option, command] of [['filter', 'list'], ['title', 'contribute'], ['body', 'contribute'], ['bodyFile', 'contribute'], ['revision', 'contribute'], ['pr', 'contribute'], ['repo', 'worktree'], ['init', 'note'], ['force', 'switch']] as const) {
       if (args[option] !== undefined && args[option] !== false && args.command !== command) {
         const flag = option === 'bodyFile' ? 'body-file' : option;
         throw new GrindError('USAGE', `--${flag} is only supported by ${command}`);
       }
     }
-    if (args.lane !== undefined) {
-      if (!['list', 'create'].includes(args.command)) throw new GrindError('USAGE', '--lane is only supported by list or create');
-      if (!isLane(args.lane)) throw new GrindError('USAGE', '--lane must be desk, parked, or done');
-    }
     if (args.message !== undefined && !['save', 'contribute'].includes(args.command)) {
       throw new GrindError('USAGE', '--message is only supported by save or contribute');
     }
-    if (args.allowBlobs === true && !['save', 'contribute', 'close'].includes(args.command)) {
-      throw new GrindError('USAGE', '--allow-blobs is only supported by save, contribute, or close');
+    if (args.allowBlobs === true && !['log', 'save', 'contribute'].includes(args.command)) {
+      throw new GrindError('USAGE', '--allow-blobs is only supported by log, save, or contribute');
     }
     if (args.command === 'worktree' && args.positional.length !== 1) throw new GrindError('USAGE', 'worktree requires an initiative');
     const pruning = args.command === 'worktree' && args.positional[0] === 'prune';
-    if (args.removeWorktrees === true && args.command !== 'close') throw new GrindError('USAGE', '--remove-worktrees is only supported by close');
-    if ((args.dryRun !== undefined || args.idleDays !== undefined) && !pruning) throw new GrindError('USAGE', '--dry-run and --idle-days are only supported by worktree prune');
+    if (args.idleDays !== undefined && !pruning) throw new GrindError('USAGE', '--idle-days is only supported by worktree prune');
+    if (args.dryRun !== undefined && !pruning && args.command !== 'migrate-schema') throw new GrindError('USAGE', '--dry-run is only supported by worktree prune and migrate-schema');
     if (pruning && args.repo !== undefined) throw new GrindError('USAGE', 'worktree prune does not take --repo');
     if (args.remote && args.command !== 'inspect') throw new GrindError('USAGE', '--remote is only supported by inspect');
-    if ((args.open || args.closed) && !['list', 'inspect'].includes(args.command)) throw new GrindError('USAGE', '--open and --closed are only supported by list or inspect');
-    if (args.open && args.closed) throw new GrindError('USAGE', '--open and --closed cannot be combined');
-    if (args.command === 'create' && args.positional.length !== 1) throw new GrindError('USAGE', 'create requires an argument');
+    if (args.command === 'log' && args.positional.length === 0) throw new GrindError('USAGE', 'Usage: grind log [<initiative>|.] <text|->');
     if (args.command === 'save' && !args.message?.trim()) throw new GrindError('USAGE', 'save requires --message');
     if (args.command === 'contribute') {
       if (!args.title?.trim()) throw new GrindError('USAGE', 'contribute requires --title');
       if (args.body !== undefined && args.bodyFile !== undefined) throw new GrindError('USAGE', 'contribute cannot combine --body and --body-file');
-    }
-    if (args.command === 'close') {
-      if (!['delivered', 'abandoned'].includes(args.outcome ?? '')) throw new GrindError('USAGE', 'close requires --outcome delivered|abandoned');
-      if (!args.result?.trim()) throw new GrindError('USAGE', 'close requires --result');
-      if (!['handled', 'parked'].includes(args.notes ?? '')) throw new GrindError('USAGE', 'close requires --notes handled|parked');
     }
     const cwd = process.cwd();
     const workspace = await loadWorkspace({ cwd, ...(args.workspace === undefined ? {} : { workspace: args.workspace }) });
@@ -258,27 +224,16 @@ export async function run(argv: readonly string[]): Promise<number> {
       process.once('SIGINT', stop);
       process.once('SIGTERM', stop);
       emit(json, { ok: true, data: { url: dashboard.url } }, `Dashboard: ${dashboard.url}\nPress Ctrl-C to stop.`);
-    } else if (args.command === 'create') {
-      if (args.file === true || args.refs !== undefined || args.memories !== undefined || args.next !== undefined || args.lane !== undefined) {
-        const result = await createSingleFileCommand(context, identifier!, {
-          ...(args.scope === undefined ? {} : { scope: args.scope }),
-          ...(args.lane === undefined ? {} : { lane: args.lane as Lane }),
-          ...(args.refs === undefined ? {} : { refs: args.refs.split(',').map((s) => s.trim()).filter(Boolean) }),
-          ...(args.memories === undefined ? {} : { memories: args.memories.split(',').map((s) => s.trim()).filter(Boolean) }),
-          ...(args.next === undefined ? {} : { nextAction: args.next }),
-        });
-        emit(json, { ok: true, data: result }, `Created ${result.id} (${result.lane}) at ${result.file}`);
-      } else {
-        const result = await createCommand(context, identifier!, args.scope);
-        emit(json, { ok: true, data: result }, `Created ${result.id} at ${result.dir}`);
-      }
-    } else if (args.command === 'move') {
-      if (args.positional.length !== 2) throw new GrindError('USAGE', 'Usage: grind move <initiative> <desk|parked|done>');
-      const targetLane = args.positional[1];
-      if (!isLane(targetLane)) throw new GrindError('USAGE', 'Lane must be desk, parked, or done');
-      const result = await moveLaneCommand(context, args.positional[0], targetLane);
-      emit(json, { ok: true, data: result }, `Moved ${result.id} to ${result.lane}${result.commit ? ` (${result.commit})` : ''}`);
-      if (!json && result.warning) process.stderr.write(`grind: warning: ${result.warning}\n`);
+    } else if (args.command === 'log') {
+      const text = args.positional.at(-1) as string;
+      const target = args.positional.length === 2 ? identifier : undefined;
+      const result = await logCommand(context, target, text === '-' ? await readStdin() : text, { ...(args.allowBlobs === true ? { allowBlobs: true } : {}) });
+      emit(json, { ok: true, data: result }, `${result.created ? 'Created' : 'Logged to'} ${result.id} (${result.commit})`);
+      if (!json) for (const warning of result.warnings) process.stderr.write(`grind: warning: ${warning.message}\n`);
+    } else if (args.command === 'migrate-schema') {
+      const result = await migrateSchemaCommand(workspace, { dryRun: args.dryRun === true });
+      emit(json, { ok: true, data: result }, formatMigration(result));
+      return result.failed.length === 0 ? 0 : 1;
     } else if (args.command === 'memory') {
       const [action, target] = args.positional;
       if (action === 'list' || action === undefined) {
@@ -333,22 +288,15 @@ export async function run(argv: readonly string[]): Promise<number> {
       });
       emit(json, { ok: true, data: result }, `Contributed to ${result.id}: ${result.relativePath} (${result.commit})`);
       if (!json) for (const warning of result.warnings) process.stderr.write(`grind: warning: ${warning.message}\n`);
-    } else if (args.command === 'close') {
-      const result = await closeCommand(context, identifier, { outcome: args.outcome as 'delivered' | 'abandoned', result: args.result!, notes: args.notes as 'handled' | 'parked', ...(args.date === undefined ? {} : { date: args.date }), ...(args.removeWorktrees === true ? { removeWorktrees: true } : {}), ...(args.allowBlobs === true ? { allowBlobs: true } : {}) });
-      const removal = result.worktrees === undefined ? '' : `\n${formatRemovedWorktrees(result.worktrees)}`;
-      emit(json, { ok: true, data: result }, `Closed ${result.id}: ${result.commit ?? 'already committed'}${removal}`);
-      if (!json) for (const warning of result.warnings ?? []) process.stderr.write(`grind: warning: ${warning.message}\n`);
     } else if (args.command === 'archive') {
       const result = await archiveCommand(context, identifier);
       emit(json, { ok: true, data: result }, `Archived ${result.id} as ${result.archivedId}`);
     } else if (args.command === 'inspect') {
-      const result = await inspectWorkspace(context, { ...(identifier === undefined ? {} : { scope: identifier }), ...(args.open ? { status: 'open' as const } : args.closed ? { status: 'closed' as const } : {}), remote: args.remote });
+      const result = await inspectWorkspace(context, { ...(identifier === undefined ? {} : { scope: identifier }), remote: args.remote });
       emit(json, { ok: true, data: result }, JSON.stringify(result, null, 2));
     } else if (args.command === 'list') {
       const result = await listCommand(context, {
         ...(identifier === undefined ? {} : { scope: identifier }),
-        ...(args.open ? { status: 'open' as const } : args.closed ? { status: 'closed' as const } : {}),
-        ...(args.lane === undefined ? {} : { lane: args.lane as Lane }),
         ...(args.filter === undefined ? {} : { filter: args.filter }),
       });
       emit(json, { ok: true, data: result }, formatList(result));

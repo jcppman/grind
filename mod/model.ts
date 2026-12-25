@@ -26,13 +26,13 @@ export function liveComments(draft: ReviewDraft | null): ReviewComment[] {
   return draft?.comments.filter((comment) => comment.deletedAt === null) ?? [];
 }
 
-/** The compact status entry: current init, who set it, task and draft count. */
+/** The compact status entry: current init, who set it, next action and draft count. */
 export function initSummary(current: CurrentInit | null, draftCount: number): string {
   const count = draftCount > 0 ? ` · review ${draftCount}` : '';
   if (current === null) return `…${count}`;
   if (current.state === 'resolved') {
-    const task = current.currentTask === null ? '' : ` · ${current.currentTask.length > 48 ? `${current.currentTask.slice(0, 47)}…` : current.currentTask}`;
-    return `${current.initiative} [${current.setBy === 'agent' ? 'agent' : 'you'}]${task}${count}`;
+    const next = current.nextAction === null ? '' : ` · ${current.nextAction.length > 48 ? `${current.nextAction.slice(0, 47)}…` : current.nextAction}`;
+    return `${current.initiative} [${current.setBy === 'agent' ? 'agent' : 'you'}]${next}${count}`;
   }
   if (current.state === 'none') return `no init${count}`;
   return `init unavailable${count}`;

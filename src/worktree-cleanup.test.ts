@@ -3,8 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { closeCommand } from './lifecycle-commands.ts';
-import { commitState, git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative, type TempWorkspace } from './test-helpers.ts';
+import { git, makeCheckout, makeTempWorkspace, ledgerText, writeInitiative, type TempWorkspace } from './test-helpers.ts';
 import { pruneWorktreesCommand, worktreeRemovalCheck } from './worktree-cleanup.ts';
 import { loadWorkspace, type Workspace } from './workspace.ts';
 import { pathExists } from './paths.ts';
@@ -96,7 +95,8 @@ test('prune selects merged, gone-upstream, and idle worktrees but not recent, ow
 
   const idle = await addWorktree(ws, app, 'idle', { commit: true, push: true });
   const owned = await addWorktree(ws, app, 'owned', { commit: true, push: true });
-  await writeInitiative(ws, 'app/owned', { ledger: openLedger([{ path: 'app', branch: 'owned' }]) });
+  await writeInitiative(ws, 'app/owned', { ledger: ledgerText([{ path: 'app', branch: 'owned' }]) });
+  await writeInitiative(ws, 'app/merged', { ledger: ledgerText([{ path: 'app', branch: 'merged' }]) });
   const outsideTarget = await makeCheckout(ws, 'other');
   await git(outsideTarget, 'worktree', 'add', '-q', '-b', 'linked', path.join(ws.root, 'escaped'));
   await mkdir(path.join(ws.root, '.worktrees', 'links'), { recursive: true });
@@ -111,13 +111,13 @@ test('prune selects merged, gone-upstream, and idle worktrees but not recent, ow
   assert.match(reasons['squashed']!, /upstream branch was deleted/);
   assert.match(reasons['idle']!, /idle for/);
   assert.equal(reasons['owned'], undefined);
-  assert.match(later.skipped.find((item) => item.path === owned)!.reasons.join(), /open init/);
+  assert.match(later.skipped.find((item) => item.path === owned)!.reasons.join(), /recorded by an init/);
   assert.equal([...later.candidates, ...later.skipped].some((item) => item.path.includes('escaped') || item.path.includes('links')), false);
   assert.ok(later.totalKb > 0);
   assert.equal(await pathExists(merged), true);
 
   const notYetIdle = await pruneWorktreesCommand(workspace, { dryRun: true, now: Date.now() + 5 * 86_400_000 });
-  assert.deepEqual(notYetIdle.candidates.map((item) => path.basename(item.path)).sort(), ['merged', 'squashed']);
+  assert.deepEqual(notYetIdle.candidates.map((item) => path.basename(item.path)).sort(), ['squashed'], 'a merged branch that an init records waits for the idle period');
 
   const removal = await pruneWorktreesCommand(workspace, { dryRun: false, now: FUTURE() });
   assert.deepEqual(removal.failed, []);
@@ -125,31 +125,4 @@ test('prune selects merged, gone-upstream, and idle worktrees but not recent, ow
   for (const dir of [merged, squashed, idle]) assert.equal(await pathExists(dir), false);
   assert.equal(await pathExists(owned), true);
   assert.equal(await git(app, 'rev-parse', '--verify', 'squashed'), await git(app, 'rev-parse', 'squashed'));
-});
-
-test('close --remove-worktrees removes clean worktrees and keeps dirty ones without failing the close', async (t) => {
-  const { ws, workspace, app } = await setup(t);
-  const clean = await addWorktree(ws, app, 'clean-work', { commit: true, push: true });
-  const dirty = await addWorktree(ws, app, 'dirty-work', { commit: true, push: true });
-  await writeFile(path.join(dirty, 'wip.txt'), 'wip');
-  await writeInitiative(ws, 'app/clean-work', { ledger: openLedger([{ path: 'app', branch: 'clean-work' }]) });
-  await writeInitiative(ws, 'app/dirty-work', { ledger: openLedger([{ path: 'app', branch: 'dirty-work' }]) });
-  await commitState(ws, 'initiatives');
-  const context = { workspace, cwd: ws.root };
-  const base = { outcome: 'abandoned' as const, result: 'superseded', notes: 'handled' as const, date: '2026-06-01' };
-
-  const kept = await closeCommand(context, 'app/dirty-work', { ...base, removeWorktrees: true });
-  assert.equal(kept.status, 'closed');
-  assert.deepEqual(kept.worktrees?.removed, []);
-  assert.match(kept.worktrees?.skipped[0]?.reasons.join() ?? '', /uncommitted/);
-  assert.equal(await pathExists(dirty), true);
-
-  const removed = await closeCommand(context, 'app/clean-work', { ...base, removeWorktrees: true });
-  assert.deepEqual(removed.worktrees?.removed.map((item) => item.path), [clean]);
-  assert.equal(await pathExists(clean), false);
-  assert.equal(await git(app, 'branch', '--list', 'clean-work'), 'clean-work');
-
-  await writeInitiative(ws, 'app/plain', { ledger: openLedger([{ path: 'app', branch: 'merged-x' }]) });
-  await commitState(ws, 'plain');
-  assert.equal((await closeCommand(context, 'app/plain', base)).worktrees, undefined);
 });

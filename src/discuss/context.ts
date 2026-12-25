@@ -112,8 +112,8 @@ export async function buildSnapshot(options: { workspace: Workspace | null; cwd:
       artifacts.push(entry);
       sections.push(`### ${label}: ${file}\nsha256: ${entry.sha256}${entry.target ? ' (authorized target; original content)' : ''}\n\n${text}`);
     };
-    await add('intent', context.intent!.path);
-    await add('ledger', context.ledger!.path);
+    if (context.intent) await add('intent', context.intent.path);
+    if (context.ledger) await add('ledger', context.ledger.path);
     for (const constraint of context.constraints) await add('constraint', constraint.path);
     for (const link of context.navigation) {
       if (link.external || !link.path.endsWith('.md')) continue;
@@ -166,7 +166,7 @@ export async function buildSnapshot(options: { workspace: Workspace | null; cwd:
     ? '## Owning init\n\nThis discussion has NO owning Grind init. Do not assume init objectives or constraints beyond the brief.'
     : [
       `## Owning init: ${options.init.id}`,
-      `Workspace: ${options.init.workspace}\nResolved via: ${options.init.source}\nStatus: ${context!.state?.status}\nPhase: ${context!.state?.phase}\nCurrent task: ${context!.state?.current_task}\nNext action: ${context!.state?.next_action}`,
+      `Workspace: ${options.init.workspace}\nResolved via: ${options.init.source}\nNext action: ${context!.state?.next_action ?? 'none recorded'}`,
       `Repositories:\n${context!.repositories.map((repo) => `- ${repo.recorded.path} @ ${repo.recorded.branch}: ${repo.observed.path ?? 'not checked out'} (head ${repo.head ?? 'unknown'})`).join('\n') || '- none recorded'}`,
       `Review notes (${context!.notes.length}):\n${context!.notes.map((note) => `- ${JSON.stringify(note)}`).join('\n') || '- none'}`,
     ].join('\n\n');

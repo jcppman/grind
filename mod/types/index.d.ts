@@ -25,7 +25,7 @@ export type BatchView = {
 export type ReviewView = { sessionId: string; draft: ReviewDraft | null; batches: BatchView[] };
 
 export type CurrentInit =
-  | { state: 'resolved'; initiative: string; setBy: 'agent' | 'user'; currentTask: string | null }
+  | { state: 'resolved'; initiative: string; setBy: 'agent' | 'user'; nextAction: string | null }
   | { state: 'none'; reason: string }
   | { state: 'unavailable'; reason: string };
 

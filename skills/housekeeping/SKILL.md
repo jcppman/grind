@@ -1,6 +1,6 @@
 ---
 name: housekeeping
-description: Reconcile Grind roadmaps and inits, audit stale status and completed work, and organize milestone contributions. Use for requested Grind housekeeping, roadmap/init consistency checks, or initiative cleanup. An audit-only request produces findings without changing records.
+description: Reconcile Grind roadmaps and inits, audit stale records and finished work, and organize milestone contributions. Use for requested Grind housekeeping, roadmap/init consistency checks, or initiative cleanup. An audit-only request produces findings without changing records.
 ---
 
 Read [Roadmaps](../../docs/protocol/roadmaps.md),
@@ -44,7 +44,7 @@ Check both directions:
   drift, and partial contributions must not imply whole-init completion.
 - Roadmap IDs, associations, links, and navigation resolve without conflicting
   ownership or duplicate inits for the same outcome.
-- Ledgers and plans agree about current state and next actions; completed
+- Next actions and plans agree; completed
   dependencies no longer leave work blocked, and remaining work has a clear owner.
 - Detailed research, prompts, technical choices, and acceptance criteria live in
   the relevant init, with only their strategic implication and a link in the roadmap.
@@ -62,18 +62,21 @@ documents or passages, explain the practical consequence, state what evidence is
 missing, and ask a focused question about the intended outcome or priority.
 Offer a recommendation only when supported. Preserve both positions as an
 unresolved decision in the relevant init when editing is authorized; do not
-silently select one, rewrite success criteria to fit delivery, or close affected
-work. Continue independent housekeeping while that decision is pending.
+silently select one or rewrite success criteria to fit delivery. Continue independent housekeeping while that decision is pending.
 
 ## Apply proportionate cleanup
 
 For an audit-only request, report findings and suggested changes. For requested
-housekeeping, focus on keeping the Desk small and the Memory layer sharp rather than
-running guilt-driven closure sweeps:
+housekeeping, focus on keeping the memory layer sharp and moving finished inits out of
+the way:
 
-- **Keep the Desk focused:** propose `grind move <init> parked` for idle/paused cards
-  and `grind move <init> done` for cards whose work is finished (or use the
-  [close workflow](../close/SKILL.md) when formal outcome recording is requested).
+- **Archive finished inits:** run `grind archive <init>` for inits idle for more than 60
+  days, following the [archive workflow](../archive/SKILL.md). It checks GitHub itself
+  and needs no confirmation. Leave in place what it refuses, and report the inits whose
+  state it could not establish only when the user can do something about them.
+- **Give each branch one init:** when several inits record the same repository and
+  branch, Grind cannot resolve the checkout. Remove the entry from those that no longer
+  use the branch.
 - **Distill into `memories/`:** fold settled decisions, constraints, and operational
   findings from finished or long-lived inits into concise topic notes under
   `memories/`, and compact oversized ledgers or `Read on every context load` lists
@@ -83,11 +86,10 @@ running guilt-driven closure sweeps:
   into its own init.
 - Preserve unresolved limitations and transfer legitimate follow-ups to an existing
   or authorized new owner without weakening completion criteria. Lack of activity is
-  not abandonment; closing abandoned work requires a user decision. Do not archive,
-  switch branches, implement product fixes, merge PRs, or publish releases merely to
+  not abandonment. Do not switch branches, implement product fixes, merge PRs, or publish releases merely to
   make records look complete.
 
-Review initiative assets before closure. Retire obsolete execution instructions
+Retire obsolete execution instructions
 and ad hoc helpers only after preserving useful decisions and evidence. Keep dated
 Reference documents intact and do not rewrite historical evidence as a current
 claim. Correct malformed tracking from observed checkout facts without assigning
@@ -97,8 +99,8 @@ unrelated current branches or changing checkout ownership.
 
 Run `node <plugin-root>/scripts/grind.mjs worktree prune --dry-run --json` (add
 `--idle-days <N>`; the default is 14). It lists worktrees under `.worktrees` that are
-clean, fully pushed, not in use, not on a branch of an open init, and either merged
-(or with a deleted upstream) or idle. Report each candidate's reason and size and the
+clean, fully pushed, not in use, and either merged (or with a deleted upstream) or idle.
+A branch that an init records is never listed for being idle alone. Report each candidate's reason and size and the
 reclaimable total. Run `grind worktree prune` without `--dry-run` only after the user
 confirms the listed candidates; never remove other worktrees, and do not delete
 branches.
@@ -106,12 +108,12 @@ branches.
 ## Verify and hand off
 
 Check affected contexts and roadmap resolution, local links, and diffs. Confirm
-that each closed outcome meets its actual delivery boundary and that any remaining
-contribution is represented. Record unresolved decisions with a useful next action,
+that each outcome reported as delivered meets its actual delivery boundary and that any
+remaining contribution is represented. Record unresolved decisions with a useful next action,
 not an invented answer. Save scoped checkpoints using the normal Grind workflows;
 follow repository rules for commits and pushes without staging unrelated work.
 
-Report the meaningful corrections, closures and their evidence, remaining questions,
+Report the meaningful corrections, archived inits, remaining questions,
 and verification limits. Distinguish source delivery from publication. Include the
 checkpoint result and any changes still uncommitted; do not imply a complete audit
 when access or unresolved intent limited it.

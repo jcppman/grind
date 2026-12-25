@@ -6,12 +6,11 @@ import { navigation } from './context-markdown.ts';
 import { diagnostic, type Diagnostic } from './errors.ts';
 import { getString, isRecord, parseFrontmatter, type Frontmatter } from './frontmatter.ts';
 import { notesFile, updatesFolder } from './init-files.ts';
-import { LEDGER_TYPE, parseOptionalStringList, SINGLE_FILE_INIT_TYPE, validateLedger, validateSingleFileInit, type LedgerValidation } from './ledger.ts';
+import { LEDGER_TYPE, parseOptionalStringList, SINGLE_FILE_INIT_TYPE, validateLedger, type LedgerValidation } from './ledger.ts';
 import { isDirectory, pathExists, toPosix } from './paths.ts';
 import type { Workspace } from './workspace.ts';
 
 export const INTENT_TYPE = 'Intent';
-export const REQUIRED_ARTIFACTS = ['index.md', 'intent.md', 'ledger.md'] as const;
 
 export type ArtifactRole = 'index' | 'intent' | 'ledger' | 'document';
 
@@ -59,12 +58,8 @@ export async function readInitiative(
   for (const file of files) {
     documents.push(await readDocument(dir, file, diagnostics));
   }
-  for (const required of REQUIRED_ARTIFACTS) {
-    if (!files.includes(path.join(dir, required))) {
-      diagnostics.push(
-        diagnostic('error', 'MISSING_ARTIFACT', `Required artifact ${required} is missing`, path.join(dir, required)),
-      );
-    }
+  if (!files.includes(path.join(dir, 'ledger.md'))) {
+    diagnostics.push(diagnostic('error', 'MISSING_ARTIFACT', 'Required artifact ledger.md is missing', path.join(dir, 'ledger.md')));
   }
   const byRelative = (relative: string): ArtifactDocument | null =>
     documents.find((d) => d.relativePath === relative) ?? null;
@@ -96,7 +91,7 @@ export async function readInitiative(
     diagnostics.push(...catalog.diagnostics.filter(item => documents.some(doc => doc.path === item.path)));
     for (const doc of documents) {
       const resolved = resolveRoadmap(doc.frontmatter, doc.path, catalog, diagnostics);
-      if (doc.role === 'intent') roadmap = resolved;
+      if (doc.role === 'intent' || (doc.role === 'ledger' && roadmap === null)) roadmap = resolved ?? roadmap;
       if (resolved && !roadmaps.some(existing => existing.id === resolved.id)) roadmaps.push(resolved);
     }
   }
@@ -138,7 +133,7 @@ async function readSingleFileInitiative(
     type,
     frontmatter,
   };
-  const ledgerState = validateSingleFileInit(frontmatter, file);
+  const ledgerState = validateLedger(frontmatter, file);
   diagnostics.push(...ledgerState.diagnostics);
   const documents = [doc];
   const location = { dir: file, shape: 'file' } as const;
@@ -222,10 +217,8 @@ async function readDocument(
   }
   const grind = frontmatter.data?.['grind'];
   const root = isRecord(grind) ? grind['root'] : undefined;
-  if (role === 'intent' && root !== true) {
-    diagnostics.push(diagnostic('error', 'ROOT_REQUIRED', 'Initiative intent must declare grind.root: true', file));
-  } else if (role !== 'intent' && root === true) {
-    diagnostics.push(diagnostic('error', 'NESTED_ROOT', 'Only the initiative root intent may declare grind.root: true', file));
+  if (role !== 'intent' && role !== 'ledger' && root === true) {
+    diagnostics.push(diagnostic('error', 'NESTED_ROOT', 'Only the initiative root intent or ledger may declare grind.root: true', file));
   }
   if (root !== undefined && typeof root !== 'boolean') {
     diagnostics.push(diagnostic('error', 'ROOT_INVALID', 'grind.root must be a boolean', file));

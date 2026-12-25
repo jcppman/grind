@@ -7,10 +7,8 @@ Load the [context workflow](../context/SKILL.md) for the init, then follow Prepa
 initiative in [execution](../../docs/protocol/execution.md#prepare-an-initiative). Pass the user's
 fragment as the identifier; the CLI resolves a unique fragment and reports ambiguity.
 
-If the init is in `parked` or `done` and the user is actively resuming it, offer (or
-run when clearly requested) `node <plugin-root>/scripts/grind.mjs move <init> desk --json`
-to put it back on the Desk. If a legacy folder init has `status: closed` and needs
-formal reopening, ask before editing its ledger as the protocol describes.
+An init has no status, so nothing needs reopening. An archived init is read-only: start
+a new one that links to it.
 
 Resolve the plugin root from this SKILL.md. For each repository with a recorded
 branch, run
@@ -41,5 +39,5 @@ wait; the next action is never executed automatically and a bare start does not
 authorize processing review notes.
 
 Look the path up again with `worktree` before resuming after a pause; the user may
-have moved the work with `grind switch`. Use the [save workflow](../save/SKILL.md) at
-meaningful checkpoints. An ordinary checkpoint does not commit application code.
+have moved the work with `grind switch`. Log progress with the
+[save workflow](../save/SKILL.md). It does not commit application code.

@@ -3,64 +3,38 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { listCommand, statusCommand } from './commands.ts';
 import { formatStatus } from './format.ts';
-import { closedLedger, git, makeCheckout, makeSymlink, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
+import { git, makeCheckout, makeSymlink, makeTempWorkspace, ledgerText, MALFORMED_LEDGER, writeCard, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 
 test('list keeps malformed entries and reports listing problems', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(() => ws.cleanup());
-  await writeInitiative(ws, 'app/good', { ledger: openLedger([{ path: 'app', branch: 'main' }]) });
-  await writeInitiative(ws, 'app/bad', { ledger: openLedger().replace('status: open', 'status: weird') });
-  await writeInitiative(ws, 'app/done', { ledger: closedLedger() });
+  await writeInitiative(ws, 'app/good', { ledger: ledgerText([{ path: 'app', branch: 'main' }]) });
+  await writeInitiative(ws, 'app/bad', { ledger: MALFORMED_LEDGER });
+  await writeCard(ws, 'app/card');
   await writeInitiative(ws, '_archive/app/old');
   await makeSymlink(ws.root, path.join(ws.initiativesDir, 'link'));
   const workspace = await loadWorkspace({ cwd: ws.root });
   const result = await listCommand({ workspace, cwd: ws.root });
   assert.deepEqual(
-    result.initiatives.map((i) => [i.id, i.status, i.diagnostics.map((d) => d.code)]),
+    result.initiatives.map((i) => [i.id, i.malformed, i.diagnostics.map((d) => d.code)]),
     [
-      ['app/bad', null, ['INVALID_STATUS']],
-      ['app/done', 'closed', []],
-      ['app/good', 'open', []],
+      ['app/bad', true, ['MISSING_GRIND_STATE']],
+      ['app/card', false, []],
+      ['app/good', false, []],
     ],
   );
   assert.equal(result.initiatives.find((i) => i.id === 'app/good')?.next_action, 'Keep doing it');
   assert.deepEqual(result.diagnostics.map((d) => d.code), ['SYMLINK_NOT_ALLOWED']);
 });
 
-test('list filters by parent or exact scope and ledger status', async (t) => {
+test('list filters by scope, exact or parent, and by case-insensitive text', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(() => ws.cleanup());
-  await writeInitiative(ws, 'audio/rytho/open', { ledger: openLedger() });
-  await writeInitiative(ws, 'audio/rytho/closed', { ledger: closedLedger() });
-  await writeInitiative(ws, 'audio/other', { ledger: openLedger() });
-  await writeInitiative(ws, 'video/rytho', { ledger: closedLedger() });
-  const workspace = await loadWorkspace({ cwd: ws.root });
-  const context = { workspace, cwd: ws.root };
-
-  assert.deepEqual((await listCommand(context, { scope: 'audio' })).initiatives.map((i) => i.id), [
-    'audio/other',
-    'audio/rytho/closed',
-    'audio/rytho/open',
-  ]);
-  assert.deepEqual((await listCommand(context, { scope: 'audio/rytho', status: 'open' })).initiatives.map((i) => i.id), [
-    'audio/rytho/open',
-  ]);
-  assert.deepEqual((await listCommand(context, { scope: 'audio/other', status: 'open' })).initiatives.map((i) => i.id), [
-    'audio/other',
-  ]);
-  assert.deepEqual((await listCommand(context, { scope: 'audio', status: 'closed' })).initiatives.map((i) => i.id), [
-    'audio/rytho/closed',
-  ]);
-});
-
-test('list filter matches resume fields case-insensitively and combines with scope and status', async (t) => {
-  const ws = await makeTempWorkspace();
-  t.after(() => ws.cleanup());
-  await writeInitiative(ws, 'app/latency', { ledger: openLedger().replace('Do the thing', 'Fix audio LATENCY spikes') });
-  await writeInitiative(ws, 'app/shipped', { ledger: closedLedger() });
-  await writeInitiative(ws, 'app/bad', { ledger: openLedger().replace('status: open', 'status: weird') });
-  await writeInitiative(ws, 'tools/latency-probe', { ledger: openLedger() });
+  await writeInitiative(ws, 'app/latency', { ledger: ledgerText().replace('Keep doing it', 'Fix audio LATENCY spikes') });
+  await writeInitiative(ws, 'app/shipped', { ledger: ledgerText([], { frontmatter: '  result: Shipped in v1\n' }) });
+  await writeInitiative(ws, 'app/bad', { ledger: MALFORMED_LEDGER });
+  await writeInitiative(ws, 'tools/latency-probe', { ledger: ledgerText() });
   const workspace = await loadWorkspace({ cwd: ws.root });
   const context = { workspace, cwd: ws.root };
   const ids = async (options: Parameters<typeof listCommand>[1]) => (await listCommand(context, options)).initiatives.map((i) => i.id);
@@ -68,7 +42,8 @@ test('list filter matches resume fields case-insensitively and combines with sco
   assert.deepEqual(await ids({ filter: 'Latency' }), ['app/latency', 'tools/latency-probe']);
   assert.deepEqual(await ids({ filter: 'shipped in' }), ['app/shipped']);
   assert.deepEqual(await ids({ filter: 'latency', scope: 'app' }), ['app/latency']);
-  assert.deepEqual(await ids({ filter: 'implementation', status: 'open' }), ['app/latency', 'tools/latency-probe']);
+  assert.deepEqual(await ids({ scope: 'app/latency' }), ['app/latency']);
+  assert.deepEqual(await ids({ scope: 'too' }), []);
   assert.deepEqual(await ids({ filter: 'bad' }), ['app/bad']);
   assert.deepEqual(await ids({ filter: '  ' }), ['app/bad', 'app/latency', 'app/shipped', 'tools/latency-probe']);
 });
@@ -76,11 +51,12 @@ test('list filter matches resume fields case-insensitively and combines with sco
 test('status inside a repository names the branch owner and where its other inits live', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(() => ws.cleanup());
-  await writeInitiative(ws, 'app/x', { ledger: openLedger([{ path: 'app', branch: 'feature' }]) });
-  await writeInitiative(ws, 'app/y', { ledger: openLedger([{ path: 'app', branch: 'other' }]) });
-  await writeInitiative(ws, 'app/z', { ledger: openLedger([{ path: 'app', branch: 'later' }]) });
-  await writeInitiative(ws, 'app/done', { ledger: closedLedger([{ path: 'app', branch: 'old' }]) });
+  await writeInitiative(ws, 'app/x', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
+  await writeInitiative(ws, 'app/y', { ledger: ledgerText([{ path: 'app', branch: 'other' }]) });
+  await writeInitiative(ws, 'app/z', { ledger: ledgerText([{ path: 'app', branch: 'later' }]) });
+  await writeInitiative(ws, 'app/gone', { ledger: ledgerText([{ path: 'app', branch: 'deleted' }]) });
   const app = await makeCheckout(ws, 'app', 'feature');
+  await git(app, 'branch', 'later');
   const other = path.join(ws.root, '.worktrees', 'app', 'y');
   await git(app, 'worktree', 'add', '-q', '-b', 'other', other);
   const workspace = await loadWorkspace({ cwd: ws.root });

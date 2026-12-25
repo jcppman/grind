@@ -9,11 +9,10 @@ Resolve the plugin root from this SKILL.md's location. Run
 scoped identifier or a unique fragment of it. Do not use a global Grind installation. Node.js 24+ and Git
 are required.
 
-The result includes intent, ledger (or single-file init body), required constraints,
+The result includes the intent when there is one, the ledger or single-file body, required constraints,
 linked **memories** (with their connected memories and sibling init backlinks), where
 each recorded branch is checked out, review notes, navigation, resolved roadmaps, and
-entry rules. Roadmaps provide planning context, not execution authorization; the root
-intent’s `grind.roadmap` identifies the initiative association. Do not reread these
+entry rules. Roadmaps provide planning context, not execution authorization. Do not reread these
 sources or the full protocol merely to load context. If `complete` is false, explain
 diagnostics and resolve missing required context before substantive work. Observations
 do not verify arbitrary claims in ledger prose.
@@ -40,8 +39,8 @@ authorization. Use **init** as the conversational short name for initiative.
 When the user explicitly invokes
 this skill without an identifier, first try folder or checkout discovery. If no
 initiative resolves, run `list --json`. Select the sole available initiative
-directly; when several are available, show their identifiers and current tasks and
-ask the user to choose with the platform's choice UI when available. Do not require
+directly; when several are available, show their identifiers and next actions,
+most recently updated first, and ask the user to choose with the platform's choice UI when available. Do not require
 the user to retype a full identifier. Report ambiguity and malformed state instead
 of guessing.
 
@@ -49,8 +48,7 @@ When an explicitly supplied identifier does not resolve, run `list --json` and o
 the same choice flow alongside the error and workspace hint.
 
 Context alone never executes the next action, fetches, creates worktrees, switches
-branches, reopens, handles notes, or writes a checkpoint. Closed initiatives remain
-readable. If the user also requests work, use the [start workflow](../start/SKILL.md)
+branches, handles notes, or writes to the init. Archived initiatives remain readable. If the user also requests work, use the [start workflow](../start/SKILL.md)
 to find where the work lives; load any existing relevant specification and plan
 before changing behavior, inspect review notes before implementation, and use the
-save skill at meaningful checkpoints.
+save skill to log progress.

@@ -10,9 +10,7 @@ export type CurrentInit =
       workspace: string;
       initiative: string;
       setBy: BindingSetter;
-      status: string | null;
-      phase: string | null;
-      currentTask: string | null;
+      nextAction: string | null;
     }
   | { state: 'none'; workspace: string | null; reason: string }
   | { state: 'unavailable'; workspace: string | null; reason: string; code: string };
@@ -38,9 +36,7 @@ export async function currentInit(cwd: string, options: { workspace?: string; bi
       workspace: workspace.root,
       initiative: initiative.id,
       setBy: options.binding.setBy ?? 'user',
-      status: state?.status ?? null,
-      phase: state?.phase ?? null,
-      currentTask: state?.current_task ?? null,
+      nextAction: state?.next_action ?? null,
     };
   } catch (error) {
     return unavailable(workspace.root, error);

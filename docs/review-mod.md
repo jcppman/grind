@@ -13,12 +13,12 @@ work without it.
 ## Current init
 
 The status line under the prompt shows the init this session works on and its
-current task, for example `demo [agent] · Review the plan document · review 2`.
+next action, for example `demo [agent] · Review the plan document · review 2`.
 The first line of the review pane shows the same summary.
 The init is a state of the session. The session's folder and branch never select it:
 
 - `[agent]`: Claude set the init with the `mcp__grind__set-init` tool. The
-  `grind:start` skill does this, and `grind:close` clears it.
+  `grind:start` skill does this, and `grind:archive` clears it.
 - `[you]`: you set the init with `/grind-init <init>`. `/grind-init none` clears it.
 - `no init` when nothing set one, or `init unavailable` when the set init cannot
   be read.

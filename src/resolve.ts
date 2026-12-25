@@ -25,7 +25,7 @@ export interface ResolveOptions {
 
 /**
  * Selects the initiative for a command: an explicit identifier, then the
- * enclosing initiative folder, then the open initiative owning the checkout's branch.
+ * enclosing initiative folder, then the initiative owning the checkout's branch.
  */
 export async function resolveInitiative(options: ResolveOptions): Promise<Resolution> {
   const { workspace } = options;
@@ -100,7 +100,7 @@ export async function resolveIdentifier(
     throw new GrindError('ARTIFACT_INVALID', `Initiative "${normalized}" exists as both a folder and a single file`);
   }
   if (!hasFolder && !hasFile) {
-    throw new GrindError('INITIATIVE_NOT_FOUND', `No initiative at initiatives/${normalized} (intent.md or ${normalized}.md must declare grind.root: true)`, {
+    throw new GrindError('INITIATIVE_NOT_FOUND', `No initiative at initiatives/${normalized} (expected ${normalized}/ledger.md or ${normalized}.md)`, {
       identifier: normalized,
     });
   }
@@ -152,13 +152,13 @@ async function resolveFromCheckout(workspace: Workspace, cwd: string): Promise<R
       candidates: owners.map((o) => o.id),
     });
   }
-  throw new GrindError('INITIATIVE_UNRESOLVED', `No open initiative tracks ${checkout.repositoryPath} on branch ${checkout.branch}`, {
+  throw new GrindError('INITIATIVE_UNRESOLVED', `No initiative tracks ${checkout.repositoryPath} on branch ${checkout.branch}`, {
     checkout: checkout.root,
     branch: checkout.branch,
   });
 }
 
-/** Open, unarchived initiatives tracking this repository and branch. */
+/** Unarchived initiatives tracking this repository and branch. */
 export async function branchOwners(
   workspace: Workspace,
   repositoryPath: string,
@@ -169,8 +169,7 @@ export async function branchOwners(
   for (const entry of listing.entries) {
     if (entry.archived) continue;
     const record = await readInitiative(entry.dir);
-    if (record.ledgerState?.state?.status !== 'open') continue;
-    const repositories = record.ledgerState.state.repositories;
+    const repositories = record.ledgerState?.state?.repositories ?? [];
     if (repositories.some((r) => tracksPath(r, repositoryPath) && r.branch === branch)) {
       owners.push(entry);
     }

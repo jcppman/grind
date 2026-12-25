@@ -1,48 +1,35 @@
-import { lstat, mkdir, readFile, rename } from 'node:fs/promises';
+import { lstat, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { checkChangedBlobs } from './blobs.ts';
 import type { CommandContext } from './commands.ts';
-import { GrindError, type Diagnostic } from './errors.ts';
+import { ARCHIVE_FOLDER } from './discovery.ts';
+import { GrindError } from './errors.ts';
+import { finished, runGh, type FinishedResult, type GhRunner } from './finished.ts';
 import { git } from './git.ts';
-import { ledgerFile, ownedPaths } from './init-files.ts';
+import { ownedPaths } from './init-files.ts';
 import { inspectInitiative, type InitiativeInspection } from './inspect.ts';
 import { readNotes } from './notes.ts';
 import { initiativeReviewReferences } from './review-store.ts';
 import {
   deleteOperation,
-  newLifecycleOperation,
+  newArchiveOperation,
   readPendingOperations,
   updateOperation,
   withLifecycleLocks,
   writeOperation,
-  atomicWriteFile,
   type OperationRecord,
 } from './operations.ts';
 import { toPosix } from './paths.ts';
-import { removeInitiativeWorktrees, type InitiativeWorktreeRemoval } from './worktree-cleanup.ts';
-import { resolveIdentifier, resolveInitiative } from './resolve.ts';
-import { assertVerification, closeLedger, type CloseInput } from './transitions.ts';
-import { checkedGit, validateForWrite } from './writes.ts';
+import { resolveInitiative } from './resolve.ts';
+import { checkedGit } from './writes.ts';
 import type { Workspace } from './workspace.ts';
 
-export interface CloseOptions {
-  outcome: CloseInput['outcome'];
-  result: string;
-  notes: 'handled' | 'parked';
-  date?: string;
-  removeWorktrees?: boolean;
-  allowBlobs?: boolean;
-}
+export const ARCHIVE_AFTER_DAYS = 60;
 
-export interface ArchiveEligibility {
-  eligible: boolean;
-  closedDays: number | null;
+export interface ArchiveReadiness {
+  /** Whole days since `updated_at`, or null when the init was never stamped. */
+  idleDays: number | null;
+  /** Reasons the init cannot be archived that need no network; `archive` also requires `finished`. */
   blockers: string[];
-}
-
-/** A card moved to the done lane has no closure record yet, so it can still be closed. */
-function isClosed(inspection: InitiativeInspection): boolean {
-  return inspection.shape === 'file' ? inspection.state?.closed != null : inspection.state?.status === 'closed';
 }
 
 async function commitScoped(workspace: Workspace, paths: string[], message: string): Promise<string | null> {
@@ -58,7 +45,7 @@ async function commitScoped(workspace: Workspace, paths: string[], message: stri
   if (unexpected.length > 0) throw new GrindError('INDEX_NOT_CLEAN', 'State index contains changes outside this lifecycle operation', { unexpected });
   const result = await git(['commit', '-m', message], workspace.stateGitRoot);
   if (!result.ok) {
-    throw new GrindError('COMMIT_FAILED', 'Lifecycle commit failed. Files and scoped staged changes are preserved; retry the same command after resolving the failure.', {
+    throw new GrindError('COMMIT_FAILED', 'Archive commit failed. Files and scoped staged changes are preserved; retry the same command after resolving the failure.', {
       stderr: result.stderr,
       status: await checkedGit(workspace.stateGitRoot, 'status', '--porcelain'),
     });
@@ -82,121 +69,60 @@ async function assertInitialIndexClean(workspace: Workspace): Promise<void> {
   }
 }
 
-export async function closeCommand(context: CommandContext, identifier: string | undefined, options: CloseOptions): Promise<Awaited<ReturnType<typeof closeInitiative>> & { worktrees?: InitiativeWorktreeRemoval }> {
-  const closed = await closeInitiative(context, identifier, options);
-  if (options.removeWorktrees !== true) return closed;
-  let worktrees: InitiativeWorktreeRemoval;
-  try {
-    const initiative = await resolveIdentifier(context.workspace, closed.id);
-    worktrees = await removeInitiativeWorktrees(context.workspace, closed.id, initiative);
-  } catch (error) {
-    worktrees = { removed: [], skipped: [{ path: '', branch: null, reasons: [`worktree removal failed: ${(error as Error).message}`] }] };
-  }
-  return { ...closed, worktrees };
-}
-
-async function closeInitiative(context: CommandContext, identifier: string | undefined, options: CloseOptions) {
-  if (!options.result.trim()) throw new GrindError('USAGE', 'close requires a nonempty --result');
-  const pending = await readPendingOperations(context.workspace);
-  if (pending.length > 0) {
-    if (pending.length !== 1 || pending[0]?.kind !== 'close' || (identifier !== undefined && pending[0].target !== identifier)) {
-      throw new GrindError('OPERATION_PENDING', 'Another lifecycle operation must be reconciled first', { operations: pending });
-    }
-    return { ...(await resumeClose(context.workspace, pending[0])), warnings: [] as Diagnostic[] };
-  }
-  const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
-  const inspection = await inspectInitiative(context.workspace, initiative);
-  if (inspection.archived || inspection.state === null || isClosed(inspection)) throw new GrindError('UNSUPPORTED_OPERATION', 'Only an open, unarchived initiative can be closed');
-  await validateForWrite(context.workspace, initiative);
-  const invalid = inspection.diagnostics.filter((item) => item.severity === 'error');
-  if (invalid.length > 0) throw new GrindError('ARTIFACT_INVALID', 'Repair initiative and repository records before closing', { diagnostics: invalid });
-  assertVerification({ ...inspection.state }, options.outcome);
-  await assertInitialIndexClean(context.workspace);
-  const { warnings } = await checkChangedBlobs(context.workspace.stateGitRoot, ownedPaths(initiative), { allowBlobs: options.allowBlobs === true });
-  const pendingNotes = (await readNotes(inspection)).length;
-  if (options.notes === 'handled' && pendingNotes > 0) {
-    throw new GrindError('PENDING_NOTES', `${pendingNotes} unresolved note(s) remain in notes.md; handle them or use --notes parked`);
-  }
-  const pendingReviews = await initiativeReviewReferences(context.workspace.root, inspection.id);
-  if (options.notes === 'handled' && pendingReviews.length > 0) {
-    throw new GrindError('PENDING_NOTES', `${pendingReviews.length} submitted review batch(es) are unresolved; resolve them with grind review resolve or use --notes parked`, { reviews: pendingReviews });
-  }
-  const date = options.date ?? new Date().toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new GrindError('USAGE', '--date must be YYYY-MM-DD');
-  const operation = newLifecycleOperation('close', inspection.id, { outcome: options.outcome, result: options.result, notes: options.notes, date });
-  const closed = await resumeClose(context.workspace, operation);
-  return { ...closed, warnings };
-}
-
-async function resumeClose(workspace: Workspace, operation: OperationRecord) {
-  const initiative = await resolveIdentifier(workspace, operation.target);
-  const inspection = await inspectInitiative(workspace, initiative);
-  const details = operation.details ?? {};
-  if (!['delivered', 'abandoned'].includes(details['outcome'] ?? '') || !['handled', 'parked'].includes(details['notes'] ?? '') || !details['result'] || !details['date']) {
-    throw new GrindError('OPERATION_INVALID', 'Close journal lacks required transition details');
-  }
-  return withLifecycleLocks(workspace, [], operation.id, async () => {
-    if (inspection.state === null) throw new GrindError('OPERATION_INVALID', `Cannot reconcile closure for ${operation.target}`);
-    if (!isClosed(inspection)) {
-      const file = ledgerFile(inspection);
-      const updated = closeLedger(await readFile(file, 'utf8'), {
-        outcome: details['outcome'] as CloseInput['outcome'], result: details['result'] as string, date: details['date'] as string, updatedAt: new Date().toISOString(),
-      });
-      await writeOperation(workspace, operation);
-      await undoingJournal(workspace, operation, () => atomicWriteFile(file, updated));
-    }
-    await writeOperation(workspace, updateOperation(operation, 'ledger-closed'));
-    const commit = await commitScoped(workspace, ownedPaths(inspection), `Close ${operation.target}`);
-    await deleteOperation(workspace, operation.id);
-    return { id: operation.target, status: 'closed' as const, commit, notes: details['notes'] };
-  });
-}
-
-export async function inspectArchiveEligibility(workspace: Workspace, inspection: InitiativeInspection): Promise<ArchiveEligibility> {
+export async function inspectArchiveReadiness(workspace: Workspace, inspection: InitiativeInspection): Promise<ArchiveReadiness> {
   const blockers: string[] = [];
-  let closedDays: number | null = null;
   if (inspection.archived) blockers.push('initiative is already archived');
-  if (inspection.state?.status !== 'closed' || inspection.state.closed === null) {
-    blockers.push('initiative is not closed');
-  } else {
-    const closedAt = Date.parse(`${inspection.state.closed.date}T00:00:00Z`);
-    const today = new Date();
-    const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-    if (Number.isFinite(closedAt)) closedDays = Math.floor((todayUtc - closedAt) / 86_400_000);
-    if (closedDays === null || closedDays <= 60) blockers.push('initiative has not been closed for more than 60 days');
-  }
+  const updatedAt = inspection.state?.updated_at ?? null;
+  const idleMs = updatedAt === null ? null : Date.now() - Date.parse(updatedAt);
+  if (idleMs === null) blockers.push('initiative has no updated_at');
+  else if (idleMs <= ARCHIVE_AFTER_DAYS * 86_400_000) blockers.push(`initiative was updated within the last ${ARCHIVE_AFTER_DAYS} days`);
   blockers.push(...inspection.diagnostics.filter((item) => item.severity === 'error').map((item) => item.message));
-  const pending = (await readPendingOperations(workspace)).filter((operation) => operation.target === inspection.id);
-  if (pending.length > 0) blockers.push('a lifecycle operation is pending');
-  if ((await readNotes(inspection)).length > 0) blockers.push('unresolved notes remain in notes.md');
+  if ((await readPendingOperations(workspace)).some((operation) => operation.target === inspection.id)) blockers.push('an archive operation is pending');
+  if ((await readNotes(inspection)).length > 0) blockers.push('unresolved review notes remain');
   const reviews = await initiativeReviewReferences(workspace.root, inspection.id).catch(() => null);
   if (reviews === null) blockers.push('submitted reviews could not be read');
   else if (reviews.length > 0) blockers.push('submitted review batches are unresolved');
   for (const repository of inspection.repositories) {
     if (repository.observed.path !== null) blockers.push(`${repository.recorded.branch} is checked out at ${repository.observed.path}`);
   }
-  return { eligible: blockers.length === 0, closedDays, blockers: [...new Set(blockers)] };
+  return { idleDays: idleMs === null ? null : Math.floor(idleMs / 86_400_000), blockers: [...new Set(blockers)] };
 }
 
-export async function archiveCommand(context: CommandContext, identifier?: string) {
+export interface ArchiveResult {
+  id: string;
+  archivedId: string;
+  dir: string;
+  commit: string | null;
+}
+
+/** Moves a finished init that has been idle for 60 days to `_archive/`, or resumes an interrupted move. */
+export async function archiveCommand(context: CommandContext, identifier?: string, gh: GhRunner = runGh): Promise<ArchiveResult> {
   const pending = await readPendingOperations(context.workspace);
   if (pending.length > 0) {
-    if (pending.length !== 1 || pending[0]?.kind !== 'archive' || (identifier !== undefined && pending[0].target !== identifier)) {
-      throw new GrindError('OPERATION_PENDING', 'Another lifecycle operation must be reconciled first', { operations: pending });
+    if (pending.length !== 1 || (identifier !== undefined && pending[0]?.target !== identifier)) {
+      throw new GrindError('OPERATION_PENDING', 'Another archive operation must be reconciled first', { operations: pending });
     }
-    return resumeArchive(context.workspace, pending[0]);
+    return resumeArchive(context.workspace, pending[0] as OperationRecord);
   }
   const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
   const inspection = await inspectInitiative(context.workspace, initiative);
-  const eligibility = await inspectArchiveEligibility(context.workspace, inspection);
-  if (!eligibility.eligible) throw new GrindError('ARCHIVE_BLOCKED', `${inspection.id} is not eligible for archival: ${eligibility.blockers.join('; ')}`, eligibility);
+  const readiness = await inspectArchiveReadiness(context.workspace, inspection);
+  if (readiness.blockers.length > 0 || inspection.state === null) {
+    throw new GrindError('ARCHIVE_BLOCKED', `${inspection.id} cannot be archived: ${readiness.blockers.join('; ')}`, readiness);
+  }
+  const result = await finished(context.workspace, inspection.state, gh);
+  if (result.verdict !== 'finished') throw new GrindError('ARCHIVE_BLOCKED', notFinished(inspection.id, result), { ...readiness, finished: result });
   await assertInitialIndexClean(context.workspace);
-  const destination = path.join(context.workspace.initiativesDir, '_archive', ...`${inspection.id}${inspection.shape === 'file' ? '.md' : ''}`.split('/'));
-  const operation = newLifecycleOperation('archive', inspection.id, { source: inspection.dir, destination, shape: inspection.shape });
-  return resumeArchive(context.workspace, operation);
+  const destination = path.join(context.workspace.initiativesDir, ARCHIVE_FOLDER, ...`${inspection.id}${inspection.shape === 'file' ? '.md' : ''}`.split('/'));
+  return resumeArchive(context.workspace, newArchiveOperation(inspection.id, { source: inspection.dir, destination, shape: inspection.shape }));
 }
 
-async function resumeArchive(workspace: Workspace, operation: OperationRecord) {
+function notFinished(id: string, result: FinishedResult): string {
+  const reasons = result.evidence.filter((item) => item.verdict === result.verdict).map((item) => `${item.subject}: ${item.reason}`);
+  return `${id} ${result.verdict === 'unknown' ? 'is not known to be finished' : 'is not finished'} (${reasons.join('; ')})`;
+}
+
+async function resumeArchive(workspace: Workspace, operation: OperationRecord): Promise<ArchiveResult> {
   const source = operation.details?.['source'];
   const destination = operation.details?.['destination'];
   if (source === undefined || destination === undefined) throw new GrindError('OPERATION_INVALID', 'Archive journal lacks source or destination');
@@ -227,6 +153,6 @@ async function resumeArchive(workspace: Workspace, operation: OperationRecord) {
     await writeOperation(workspace, updateOperation(operation, 'moved'));
     const commit = await commitScoped(workspace, [...sources, ...destinations], `Archive ${operation.target}`);
     await deleteOperation(workspace, operation.id);
-    return { id: operation.target, archivedId: `_archive/${operation.target}`, dir: destination, commit };
+    return { id: operation.target, archivedId: `${ARCHIVE_FOLDER}/${operation.target}`, dir: destination, commit };
   });
 }

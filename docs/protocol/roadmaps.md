@@ -25,7 +25,8 @@ grind:
   roadmap: rytho
 ```
 
-On an initiative's root `intent.md`, this declares the initiative's roadmap.
+On an initiative's root `intent.md`, or on its `ledger.md` or single file when it has
+no intent, this declares the initiative's roadmap.
 Other files declare only their own association; there is no folder inheritance.
 Indexes may carry `grind.roadmap` alongside optional `okf_version` metadata.
 Use ordinary Markdown links for human navigation. Missing or ambiguous references

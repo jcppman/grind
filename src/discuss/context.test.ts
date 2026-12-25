@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from '../test-helpers.ts';
+import { git, makeCheckout, makeTempWorkspace, ledgerText, writeInitiative } from '../test-helpers.ts';
 import { loadWorkspace } from '../workspace.ts';
 import { buildSnapshot, compareSnapshots, resolveOwningInit } from './context.ts';
 
 test('init ownership comes from an explicit ID, else the folder or checkout, and is never guessed', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
-  const dir = await writeInitiative(ws, 'apps/alpha', { ledger: openLedger([{ path: 'repo', branch: 'feature' }]) });
-  await writeInitiative(ws, 'apps/beta', { ledger: openLedger([{ path: 'repo', branch: 'feature' }]) });
+  const dir = await writeInitiative(ws, 'apps/alpha', { ledger: ledgerText([{ path: 'repo', branch: 'feature' }]) });
+  await writeInitiative(ws, 'apps/beta', { ledger: ledgerText([{ path: 'repo', branch: 'feature' }]) });
   await writeInitiative(ws, 'other/alpha');
   const workspace = await loadWorkspace({ cwd: ws.root });
   assert.deepEqual(await resolveOwningInit({ workspace, cwd: ws.root, init: 'apps/alpha' }), { id: 'apps/alpha', workspace: ws.root, source: 'explicit' });
@@ -29,7 +29,7 @@ test('the snapshot carries the init context, ignores ledger updated_at, and flag
   t.after(ws.cleanup);
   const dir = await writeInitiative(ws, 'alpha', {
     index: '# Alpha\n\n- [Intent](intent.md)\n- [Ledger](ledger.md)\n- [Plan](plan.md)\n',
-    ledger: openLedger([{ path: 'repo', branch: 'elsewhere' }]),
+    ledger: ledgerText([{ path: 'repo', branch: 'elsewhere' }]),
     files: { 'plan.md': '---\ntype: Implementation Plan\n---\n# Plan\n\nStep one.\n' },
   });
   await writeFile(path.join(ws.root, 'AGENTS.md'), 'Workspace rule.\n');
@@ -58,7 +58,7 @@ test('the snapshot carries the init context, ignores ledger updated_at, and flag
   const noted = await buildSnapshot({ workspace, cwd: ws.root, init, targets: [path.join(dir, 'plan.md')] });
   assert.equal(compareSnapshots(target.manifest, noted.manifest).kind, 'substantive', 'a new review note changes the shared context');
 
-  await writeFile(ledger, (await readFile(ledger, 'utf8')).replace('current_task: Do the thing', 'current_task: Do another thing'));
+  await writeFile(ledger, (await readFile(ledger, 'utf8')).replace('next_action: Keep doing it', 'next_action: Do another thing'));
   const changed = await buildSnapshot({ workspace, cwd: ws.root, init, targets: [path.join(dir, 'plan.md')] });
   assert.equal(compareSnapshots(noted.manifest, changed.manifest).kind, 'substantive');
   assert.notEqual(changed.id, first.id);

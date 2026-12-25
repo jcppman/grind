@@ -2,11 +2,12 @@ import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { diagnostic, GrindError, type Diagnostic } from './errors.ts';
 import { getString, isRecord, parseFrontmatter } from './frontmatter.ts';
-import { SINGLE_FILE_INIT_TYPE } from './ledger.ts';
+import { LEDGER_TYPE, SINGLE_FILE_INIT_TYPE } from './ledger.ts';
 import { pathExists, toPosix } from './paths.ts';
 
 export const ARCHIVE_FOLDER = '_archive';
 export const INTENT_FILENAME = 'intent.md';
+export const LEDGER_FILENAME = 'ledger.md';
 
 /** Whether an initiative id sits beneath the read-only archive prefix. */
 export function isArchivedId(id: string): boolean {
@@ -30,8 +31,8 @@ export interface InitiativeListing {
 }
 
 /**
- * Lists initiative folders (`intent.md` with `grind.root: true`) and single-file inits
- * (`*.md` with `type: Init` and `grind.root: true`), excluding nested documents.
+ * Lists initiative folders and single-file inits (`*.md` with `type: Init` and
+ * `grind.root: true`), excluding nested documents.
  * Symbolic links are reported, not followed.
  */
 export async function listInitiatives(initiativesDir: string): Promise<InitiativeListing> {
@@ -89,14 +90,17 @@ async function walk(root: string, dir: string, listing: InitiativeListing): Prom
   }
 }
 
-/** Whether this folder explicitly declares an initiative boundary. */
+/**
+ * Whether this folder declares an initiative boundary: `intent.md` with `grind.root: true`, or,
+ * in a folder without an intent, `ledger.md` with `type: Initiative Ledger`.
+ */
 export async function isInitiativeRoot(dir: string): Promise<boolean> {
   const file = path.join(dir, INTENT_FILENAME);
   const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
     throw error;
   });
-  if (info === null) return false;
+  if (info === null) return hasMarkedLedger(path.join(dir, LEDGER_FILENAME));
   if (!info.isFile()) throw new GrindError('ARTIFACT_INVALID', `Initiative intent must be a regular file: ${file}`);
   const frontmatter = parseFrontmatter(await readFile(file, 'utf8'));
   if (frontmatter.error) throw new GrindError('ARTIFACT_INVALID', `${file}: ${frontmatter.error}`);
@@ -105,6 +109,13 @@ export async function isInitiativeRoot(dir: string): Promise<boolean> {
   const root = isRecord(grind) ? grind['root'] : undefined;
   if (root !== undefined && typeof root !== 'boolean') throw new GrindError('ARTIFACT_INVALID', `${file}: grind.root must be a boolean`);
   return root === true;
+}
+
+async function hasMarkedLedger(file: string): Promise<boolean> {
+  const info = await lstat(file).catch(() => null);
+  if (!info?.isFile()) return false;
+  const { data } = parseFrontmatter(await readFile(file, 'utf8'));
+  return data !== null && getString(data, 'type') === LEDGER_TYPE;
 }
 
 /** Whether a standalone Markdown file declares a single-file initiative (`type: Init` and `grind.root: true`). */

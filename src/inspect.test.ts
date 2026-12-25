@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createInspectCache, inspectInitiative } from './inspect.ts';
-import { closedLedger, git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
+import { git, makeCheckout, makeTempWorkspace, ledgerText, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 
 const entry = (id: string, dir: string) => ({ id, dir, shape: 'folder' as const, archived: false });
@@ -12,9 +12,9 @@ test('observed state follows wherever the recorded branch is checked out', async
   const ws = await makeTempWorkspace();
   t.after(() => ws.cleanup());
   const dir = await writeInitiative(ws, 'app/x', {
-    ledger: openLedger([
+    ledger: ledgerText([
       { path: 'app', branch: 'feature' },
-      { path: 'lib', branch: 'topic', checkout: 'wt/ignored' },
+      { path: 'lib', branch: 'topic' },
       { path: 'idle', branch: 'later' },
       { path: 'missing', branch: 'main' },
       { path: 'plain', branch: 'main' },
@@ -47,7 +47,7 @@ test('observed state follows wherever the recorded branch is checked out', async
 test('app-managed and other worktrees are distinguished from Grind worktrees', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(() => ws.cleanup());
-  const dir = await writeInitiative(ws, 'app/x', { ledger: openLedger([{ path: 'app', branch: 'feature' }, { path: 'lib', branch: 'topic' }]) });
+  const dir = await writeInitiative(ws, 'app/x', { ledger: ledgerText([{ path: 'app', branch: 'feature' }, { path: 'lib', branch: 'topic' }]) });
   const app = await makeCheckout(ws, 'app', 'main');
   await git(app, 'worktree', 'add', '-q', '-b', 'feature', path.join(app, '.claude', 'worktrees', 'busy'));
   const lib = await makeCheckout(ws, 'lib', 'main');
@@ -57,14 +57,14 @@ test('app-managed and other worktrees are distinguished from Grind worktrees', a
   assert.deepEqual(inspection.repositories.map((r) => r.observed.kind), ['app', 'other']);
 });
 
-test('closed and legacy ledgers are summarized', async (t) => {
+test('current and legacy ledgers are summarized', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(() => ws.cleanup());
   const workspace = await loadWorkspace({ cwd: ws.root });
-  const closed = await writeInitiative(ws, 'app/closed', { ledger: closedLedger() });
-  const closedInspection = await inspectInitiative(workspace, entry('app/closed', closed));
-  assert.equal(closedInspection.state?.status, 'closed');
-  assert.deepEqual(closedInspection.artifacts.map((a) => a.type), [null, 'Intent', 'Initiative Ledger']);
+  const current = await writeInitiative(ws, 'app/current');
+  const currentInspection = await inspectInitiative(workspace, entry('app/current', current));
+  assert.equal(currentInspection.state?.next_action, 'Keep doing it');
+  assert.deepEqual(currentInspection.artifacts.map((a) => a.type), [null, 'Intent', 'Initiative Ledger']);
 
   const legacy = await writeInitiative(ws, 'app/legacy', { ledger: '# Ledger\n\nStatus: open\n' });
   const legacyInspection = await inspectInitiative(workspace, entry('app/legacy', legacy));
@@ -79,10 +79,10 @@ test('shared InspectCache deduplicates repo probes and preserves per-initiative 
   await writeFile(path.join(app, 'dirty.txt'), 'x');
   await mkdir(path.join(ws.root, 'plain'));
   const first = await writeInitiative(ws, 'app/one', {
-    ledger: openLedger([{ path: 'app', branch: 'feature' }, { path: 'missing', branch: 'main' }]),
+    ledger: ledgerText([{ path: 'app', branch: 'feature' }, { path: 'missing', branch: 'main' }]),
   });
   const second = await writeInitiative(ws, 'app/two', {
-    ledger: openLedger([{ path: 'app', branch: 'feature' }, { path: 'plain', branch: 'main' }]),
+    ledger: ledgerText([{ path: 'app', branch: 'feature' }, { path: 'plain', branch: 'main' }]),
   });
   const workspace = await loadWorkspace({ cwd: ws.root });
   const cache = createInspectCache(workspace);

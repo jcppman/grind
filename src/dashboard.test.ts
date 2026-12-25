@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { dashboardData, directoryCommand, serveDashboard } from './dashboard.ts';
-import { closedLedger, git, makeCheckout, makeTempWorkspace, openLedger, writeInitiative } from './test-helpers.ts';
+import { cardText, git, makeCheckout, makeTempWorkspace, ledgerText, MALFORMED_LEDGER, writeCard, writeInitiative } from './test-helpers.ts';
 import { loadWorkspace } from './workspace.ts';
 import { switchCommand } from './worktree.ts';
 
@@ -29,28 +29,27 @@ test('directory commands preserve literal shell characters', async (t) => {
   }
 });
 
-test('dashboard preserves recorded status and shows every checkout, archive, and malformed record without writes', async (t) => {
+test('dashboard shows every checkout, archive, and malformed record without writes', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
   const app = await makeCheckout(ws, 'app');
   const worktree = path.join(ws.root, 'linked');
   await git(app, 'worktree', 'add', '-q', '-b', 'feature', worktree);
   const lib = await makeCheckout(ws, 'lib');
-  const dir = await writeInitiative(ws, 'active', { ledger: openLedger([
+  const dir = await writeInitiative(ws, 'active', { ledger: ledgerText([
     { path: 'app', branch: 'feature' },
     { path: 'lib', branch: 'idle' },
     { path: 'missing', branch: 'main' },
   ]) });
   await writeInitiative(ws, 'empty');
-  await writeInitiative(ws, 'closed', { ledger: closedLedger() });
-  await writeInitiative(ws, '_archive/old', { ledger: closedLedger() });
-  await writeInitiative(ws, 'bad', { ledger: openLedger().replace('status: open', 'status: invalid') });
+  await writeInitiative(ws, '_archive/old');
+  await writeInitiative(ws, 'bad', { ledger: MALFORMED_LEDGER });
   const workspace = await loadWorkspace({ cwd: ws.root });
   const before = [await git(app, 'status', '--porcelain'), await git(ws.stateGitRoot, 'status', '--porcelain'), await readFile(path.join(dir, 'ledger.md'), 'utf8')];
 
   const data = await dashboardData(workspace);
   const active = data.initiatives.find(i => i.id === 'active')!;
-  assert.equal(active.status, 'open');
+  assert.equal(active.next, 'Keep doing it');
   assert.equal(active.repositories.length, 3);
   assert.equal(active.repositories[0]?.directory, worktree);
   assert.equal(active.repositories[0]?.command, directoryCommand(worktree));
@@ -61,10 +60,8 @@ test('dashboard preserves recorded status and shows every checkout, archive, and
   assert.equal(active.repositories[2]?.available, false);
   assert.ok(active.diagnostics.some(d => d.code === 'CHECKOUT_MISSING'));
   assert.equal(data.initiatives.find(i => i.id === 'empty')?.repositories.length, 0);
-  assert.equal(data.initiatives.find(i => i.id === 'closed')?.status, 'closed');
   assert.equal(data.initiatives.find(i => i.id === '_archive/old')?.archived, true);
-  assert.equal(data.initiatives.find(i => i.id === '_archive/old')?.status, 'closed');
-  assert.equal(data.initiatives.find(i => i.id === 'bad')?.status, null);
+  assert.equal(data.initiatives.find(i => i.id === 'bad')?.next, null);
   assert.ok(data.initiatives.find(i => i.id === 'bad')?.diagnostics.length);
   assert.deepEqual([await git(app, 'status', '--porcelain'), await git(ws.stateGitRoot, 'status', '--porcelain'), await readFile(path.join(dir, 'ledger.md'), 'utf8')], before);
 });
@@ -78,15 +75,15 @@ test('local server refreshes data and rejects unrelated paths, origins, and writ
   const readData = async () => await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
   const page = await fetch(dashboard.url);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Desk &amp; Memory/);
+  assert.match(await page.text(), /Inits &amp; Memory/);
   assert.match(page.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
   assert.match(await (await fetch(dashboard.url + 'app.js')).text(), /clipboard.writeText/);
   assert.deepEqual((await readData()).initiatives, []);
   assert.deepEqual((await readData()).memories, []);
   const dir = await writeInitiative(ws, 'new');
   assert.equal((await readData()).initiatives[0]?.id, 'new');
-  await writeFile(path.join(dir, 'ledger.md'), '---\ntype: Initiative Ledger\ngrind: broken\n---\n');
-  assert.equal((await readData()).initiatives[0]?.status, null);
+  await writeFile(path.join(dir, 'ledger.md'), MALFORMED_LEDGER);
+  assert.equal((await readData()).initiatives[0]?.next, null);
   assert.equal((await fetch(new URL('/api', dashboard.url))).status, 404);
   assert.equal((await fetch(dashboard.url + 'api', { method: 'POST' })).status, 405);
   const foreignHostStatus = await new Promise<number | undefined>((resolve, reject) => {
@@ -103,7 +100,7 @@ test('editor requests resolve init folders and reject untrusted requests and unk
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
   const directory = await writeInitiative(ws, "nested/it's an init");
-  const archived = await writeInitiative(ws, '_archive/old', { ledger: closedLedger() });
+  const archived = await writeInitiative(ws, '_archive/old');
   const calls: unknown[] = [];
   const dashboard = await serveDashboard(await loadWorkspace({ cwd: ws.root }), async (editor, folder) => {
     calls.push([editor, folder]);
@@ -132,13 +129,13 @@ test('editor requests resolve init folders and reject untrusted requests and unk
   assert.deepEqual(await failure.json(), { error: 'Editor unavailable' });
 });
 
-test('switch requests bring an open init to the foreground and report refusals', async (t) => {
+test('switch requests bring an init to the foreground and report refusals', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
   const app = await makeCheckout(ws, 'app', 'mine');
   await git(app, 'branch', 'feature');
-  await writeInitiative(ws, 'work', { ledger: openLedger([{ path: 'app', branch: 'feature' }]) });
-  await writeInitiative(ws, 'done', { ledger: closedLedger([{ path: 'app', branch: 'feature' }]) });
+  await writeInitiative(ws, 'work', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
+  await writeInitiative(ws, '_archive/done', { ledger: ledgerText([{ path: 'app', branch: 'feature' }]) });
   const workspace = await loadWorkspace({ cwd: ws.root });
   const forced: boolean[] = [];
   const dashboard = await serveDashboard(workspace, async () => {}, async (context, id, options) => {
@@ -152,7 +149,7 @@ test('switch requests bring an open init to the foreground and report refusals',
   });
 
   assert.equal((await send({ id: 'work', repository: 'app' }, { ...headers, Origin: 'https://example.com' })).status, 403);
-  assert.equal((await send({ id: 'done', repository: 'app' })).status, 404);
+  assert.equal((await send({ id: '_archive/done', repository: 'app' })).status, 404);
   assert.equal((await send({ id: 'work', repository: 'other' })).status, 404);
   assert.equal((await send({ id: 'work', repository: 'app', force: 'yes' })).status, 400);
   await writeFile(path.join(app, 'README.md'), 'unowned edit\n');
@@ -205,13 +202,14 @@ test('dashboard opens only the currently resolved roadmap', async t => {
   assert.equal(calls.length, 1);
 });
 
-test('dashboard supports creating single-file cards, moving lanes, updating next_action, and opening memories', async (t) => {
+test('dashboard updates the next action of a card, opens memories, and has no status routes', async (t) => {
   const ws = await makeTempWorkspace();
   t.after(ws.cleanup);
   const workspace = await loadWorkspace({ cwd: ws.root });
   await mkdir(path.join(workspace.memoriesDir, 'givery'), { recursive: true });
   const memFile = path.join(workspace.memoriesDir, 'givery', 'tcm.md');
   await writeFile(memFile, '---\ntype: Memory\ntitle: TCM Memory\n---\n\n# TCM Memory\n\nShared TCM rules.\n');
+  await writeCard(ws, 'givery/cst-2290', cardText([], { frontmatter: '  refs: [CST-2290]\n  memories: [givery/tcm]\n' }));
   await git(ws.stateGitRoot, 'add', '-A');
   await git(ws.stateGitRoot, 'commit', '-m', 'Add memory');
 
@@ -223,33 +221,17 @@ test('dashboard supports creating single-file cards, moving lanes, updating next
     method: 'POST', headers: h, body: JSON.stringify(body),
   });
 
-  assert.equal((await post('create', { name: 'cst-2290' }, { ...headers, Origin: 'https://evil.example' })).status, 403);
-  assert.equal((await post('move', { id: 'givery/cst-2290', lane: 'parked' }, { ...headers, Origin: 'https://evil.example' })).status, 403);
-
-  const createdRes = await post('create', {
-    name: 'cst-2290',
-    scope: 'givery',
-    lane: 'desk',
-    refs: ['CST-2290'],
-    memories: ['givery/tcm'],
-    nextAction: 'Draft API contract',
-  });
-  assert.equal(createdRes.status, 200);
+  const update = { id: 'givery/cst-2290', nextAction: 'Review with team' };
+  assert.equal((await post('update', update, { ...headers, Origin: 'https://evil.example' })).status, 403);
+  for (const removed of ['create', 'move']) assert.ok((await post(removed, update)).status >= 400);
 
   let data = await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
   assert.equal(data.initiatives.length, 1);
-  assert.equal(data.initiatives[0]?.lane, 'desk');
   assert.equal(data.initiatives[0]?.shape, 'file');
   assert.deepEqual(data.initiatives[0]?.refs, ['CST-2290']);
   assert.equal(data.memories[0]?.linkedInits.length, 1);
-  assert.equal(data.memories[0]?.linkedInits[0]?.lane, 'desk');
 
-  assert.equal((await post('move', { id: 'givery/cst-2290', lane: 'parked' })).status, 200);
-  data = await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
-  assert.equal(data.initiatives[0]?.lane, 'parked');
-  assert.equal(data.memories[0]?.linkedInits[0]?.lane, 'parked');
-
-  assert.equal((await post('update', { id: 'givery/cst-2290', nextAction: 'Review with team' })).status, 200);
+  assert.equal((await post('update', update)).status, 200);
   data = await (await fetch(dashboard.url + 'api')).json() as Awaited<ReturnType<typeof dashboardData>>;
   assert.equal(data.initiatives[0]?.next, 'Review with team');
 

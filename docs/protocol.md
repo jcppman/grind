@@ -23,7 +23,7 @@ organisational program.
 Typical initiatives include a cross-repository feature, a substantial
 migration, a coordinated release, or a multi-session investigation and
 implementation. A typo, dependency bump, question, or small localised change
-does not need an initiative folder.
+does not need one.
 
 ```text
 initiative: overall outcome
@@ -32,9 +32,14 @@ initiative: overall outcome
 └── commit or pull request: delivery and review unit
 ```
 
-An initiative starts the moment an idea is worth writing down. `grind create`
-creates `index.md`, `intent.md`, and `ledger.md`; specifications, plans, and
-supporting artifacts appear as the work earns them.
+An init is a working log. An agent creates it with the first `grind log` on a branch,
+appends to it as the work proceeds, and archives it when GitHub shows the work is
+finished, without asking the user. It has no status to maintain. Specifications,
+plans, and supporting artifacts appear only as the work earns them.
+
+Three places hold three kinds of text: what happened goes in the init's log, what must
+stay true goes in a memory or the repository's documentation, and what someone else
+should pick up goes in the tracker.
 
 ## Read only the relevant procedure
 
@@ -57,6 +62,10 @@ See [Index and document scope](protocol/artifacts.md#index-and-document-scope).
 ### Paths in artifacts
 
 See [Paths in artifacts](protocol/artifacts.md#paths-in-artifacts).
+
+### Init fields
+
+See [Init fields](protocol/artifacts.md#init-fields).
 
 ### Frontmatter and interoperability
 
@@ -94,9 +103,9 @@ See [Choosing what to preserve](protocol/checkpoints.md#choosing-what-to-preserv
 
 See [Verification records and external workflows](protocol/checkpoints.md#verification-records-and-external-workflows).
 
-### `ledger.md`
+### The log
 
-See [ledger.md](protocol/checkpoints.md#ledgermd).
+See [The log](protocol/checkpoints.md#the-log).
 
 ### During-work update policy
 
@@ -146,9 +155,9 @@ See [Context loading](protocol/execution.md#context-loading).
 
 See [Prepare an initiative](protocol/execution.md#prepare-an-initiative).
 
-### Closing an initiative
+### Finishing an initiative
 
-See [Closing an initiative](protocol/lifecycle.md#closing-an-initiative).
+See [Finishing an initiative](protocol/lifecycle.md#finishing-an-initiative).
 
 ### Archiving
 

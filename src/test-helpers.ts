@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { GhRunner, PullRequest } from './finished.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -58,30 +59,20 @@ export async function makeTempWorkspace(options: TempWorkspaceOptions = {}): Pro
 export interface RepositoryTracking {
   path: string;
   branch: string;
-  checkout?: string;
-  pull_request?: string | null;
 }
 
-export function openLedger(
+export function ledgerText(
   repositories: RepositoryTracking[] = [],
-  extra: { body?: string; frontmatter?: string } = {},
+  extra: { body?: string; frontmatter?: string; updatedAt?: string } = {},
 ): string {
   const repos =
     repositories.length === 0
       ? '  repositories: []\n'
-      : `  repositories:\n${repositories
-          .map(
-            (r) =>
-              `    - path: ${r.path}\n      branch: ${r.branch}\n      checkout: ${r.checkout ?? 'clone'}\n      pull_request: ${r.pull_request ?? 'null'}\n`,
-          )
-          .join('')}`;
+      : `  repositories:\n${repositories.map((r) => `    - path: ${r.path}\n      branch: ${r.branch}\n`).join('')}`;
   return `---
 type: Initiative Ledger
 grind:
-  status: open
-  updated_at: "2026-09-13T10:00:00+09:00"
-  phase: implementation
-  current_task: Do the thing
+  updated_at: "${extra.updatedAt ?? '2026-09-13T10:00:00+09:00'}"
   next_action: Keep doing it
 ${repos}${extra.frontmatter ?? ''}---
 
@@ -89,26 +80,11 @@ ${repos}${extra.frontmatter ?? ''}---
 ${extra.body ?? ''}`;
 }
 
-export function closedLedger(repositories: RepositoryTracking[] = []): string {
-  const repos =
-    repositories.length === 0
-      ? '  repositories: []\n'
-      : `  repositories:\n${repositories
-          .map((r) => `    - path: ${r.path}\n      branch: ${r.branch}\n      checkout: clone\n`)
-          .join('')}`;
-  return `---
-type: Initiative Ledger
-grind:
-  status: closed
-  updated_at: "2026-09-13T10:00:00+09:00"
-  result: Shipped in v1
-  closed:
-    date: "2026-09-01"
-    outcome: delivered
-${repos}---
+export const MALFORMED_LEDGER = '---\ntype: Initiative Ledger\ngrind: broken\n---\n';
 
-# Initiative Ledger
-`;
+/** A single-file init; `frontmatter` is indented below `grind`. */
+export function cardText(repositories: RepositoryTracking[] = [], extra: { body?: string; frontmatter?: string; updatedAt?: string } = {}): string {
+  return ledgerText(repositories, extra).replace('type: Initiative Ledger\ngrind:\n', 'type: Init\ngrind:\n  root: true\n').replace('# Initiative Ledger\n', '# Card\n');
 }
 
 export const INTENT = `---
@@ -144,7 +120,7 @@ export async function writeInitiative(
   const entries: Array<[string, string | null | undefined]> = [
     ['index.md', files.index === undefined ? INDEX : files.index],
     ['intent.md', files.intent === undefined ? INTENT : files.intent],
-    ['ledger.md', files.ledger === undefined ? openLedger() : files.ledger],
+    ['ledger.md', files.ledger === undefined ? ledgerText() : files.ledger],
     ...Object.entries(files.files ?? {}),
   ];
   for (const [name, content] of entries) {
@@ -154,6 +130,13 @@ export async function writeInitiative(
     await writeFile(target, content);
   }
   return dir;
+}
+
+export async function writeCard(ws: TempWorkspace, id: string, content = cardText()): Promise<string> {
+  const file = path.join(ws.initiativesDir, ...`${id}.md`.split('/'));
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, content);
+  return file;
 }
 
 export async function commitState(ws: TempWorkspace, message = 'checkpoint'): Promise<string> {
@@ -177,4 +160,29 @@ export async function makeCheckout(ws: TempWorkspace, relativePath: string, bran
 export async function makeSymlink(target: string, linkPath: string): Promise<void> {
   await mkdir(path.dirname(linkPath), { recursive: true });
   await symlink(target, linkPath);
+}
+
+export const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString();
+
+export function pullRequest(number: number, state: PullRequest['state'], baseRefName = 'main', isCrossRepository = false): PullRequest {
+  return { number, state, baseRefName, isCrossRepository, url: `https://github.com/example/app/pull/${number}` };
+}
+
+/** A GitHub whose branches, pull requests and issues are given; anything else fails like `gh` does. */
+export function fakeGh(github: { branches?: Record<string, PullRequest[]>; pulls?: PullRequest[]; issues?: Record<number, 'OPEN' | 'CLOSED'> } = {}): GhRunner & { calls: string[][] } {
+  const calls: string[][] = [];
+  const gh = async (args: string[]): Promise<string> => {
+    calls.push(args);
+    const command = args.slice(0, 2).join(' ');
+    if (command === 'repo view') return JSON.stringify({ defaultBranchRef: { name: 'main' } });
+    if (command === 'pr list') return JSON.stringify(github.branches?.[args[args.indexOf('--head') + 1] as string] ?? []);
+    const found = command === 'pr view' ? github.pulls?.find((item) => String(item.number) === args[2]) : github.issues?.[Number(args[2])];
+    if (found === undefined) throw new Error('GraphQL: Could not resolve');
+    return JSON.stringify(typeof found === 'string' ? { state: found } : found);
+  };
+  return Object.assign(gh, { calls });
+}
+
+export async function addGithubRemote(checkout: string, url = 'https://github.com/example/app.git'): Promise<void> {
+  await git(checkout, 'remote', 'add', 'origin', url);
 }
