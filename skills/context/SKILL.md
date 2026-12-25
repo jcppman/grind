@@ -1,0 +1,54 @@
+---
+name: context
+description: Load or refresh a Grind init (initiative) from its identifier or a unique fragment of it, its folder, a checkout of one of its branches, or a choice list when omitted. Use when the user requests init or initiative context or the chosen task needs it; context alone is read-only.
+---
+
+Resolve the plugin root from this SKILL.md's location. Run
+`node <plugin-root>/scripts/grind.mjs context [initiative] --json`, adding
+`--workspace <directory>` when discovery cannot reach the workspace. Use the full
+scoped identifier or a unique fragment of it. Do not use a global Grind installation. Node.js 24+ and Git
+are required.
+
+The result includes the intent when there is one, the ledger or single-file body, required constraints,
+linked **memories** (with their connected memories and sibling init backlinks), where
+each recorded branch is checked out, review notes, navigation, resolved roadmaps, and
+entry rules. Roadmaps provide planning context, not execution authorization. Do not reread these
+sources or the full protocol merely to load context. If `complete` is false, explain
+diagnostics and resolve missing required context before substantive work. Observations
+do not verify arbitrary claims in ledger prose.
+
+To look up prior decisions or related work outside a specific init, run
+`node <plugin-root>/scripts/grind.mjs memory search <query> --json` or
+`memory show <id> --json`.
+
+When the user requests roadmap authoring or reorganization, read the Roadmaps
+[reference](../../docs/protocol/roadmaps.md). Keep product direction
+and cross-initiative priorities in the roadmap; route detailed decisions and
+next actions to the initiative that owns the outcome.
+
+Give a concise orientation naming the selected init and workspace, discrepancies,
+candidate next action, and unresolved decisions. An init explicitly chosen by the
+user takes precedence over directory or branch association. Reuse already loaded
+context for that init unless a refresh is needed.
+
+Load detailed specifications, plans, references, and operation-specific guidance
+only when needed for the chosen task. The next action alone does not trigger those reads.
+Treat Reference documents as dated evidence, not current requirements or execution
+authorization. Use **init** as the conversational short name for initiative.
+
+When the user explicitly invokes
+this skill without an identifier, first try folder or checkout discovery. If no
+initiative resolves, run `list --json`. Select the sole available initiative
+directly; when several are available, show their identifiers and next actions,
+most recently updated first, and ask the user to choose with the platform's choice UI when available. Do not require
+the user to retype a full identifier. Report ambiguity and malformed state instead
+of guessing.
+
+When an explicitly supplied identifier does not resolve, run `list --json` and offer
+the same choice flow alongside the error and workspace hint.
+
+Context alone never executes the next action, fetches, creates worktrees, switches
+branches, handles notes, or writes to the init. Archived initiatives remain readable. If the user also requests work, use the [start workflow](../start/SKILL.md)
+to find where the work lives; load any existing relevant specification and plan
+before changing behavior, inspect review notes before implementation, and use the
+save skill to log progress.

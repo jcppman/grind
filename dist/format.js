@@ -1,0 +1,243 @@
+import { ARCHIVE_AFTER_DAYS } from './lifecycle-commands.js';
+const DEFAULT_WIDTH = 100;
+const MIN_WIDTH = 48;
+const LABEL_WIDTH = 9;
+const ANSI = {
+    bold: '\u001B[1m',
+    cyan: '\u001B[36m',
+    yellow: '\u001B[33m',
+    red: '\u001B[31m',
+    reset: '\u001B[0m',
+};
+function useColor(options) {
+    return options.color ?? Boolean(process.stdout.isTTY && process.env['NO_COLOR'] === undefined);
+}
+function initiativeHeading(id, marker, options) {
+    const suffix = marker === null ? '' : `  [${marker}]`;
+    if (!useColor(options))
+        return `${id}${suffix}`;
+    return `${ANSI.bold}${ANSI.cyan}${id}${ANSI.reset}${marker === null ? '' : `${marker === 'archived' ? ANSI.yellow : ANSI.red}${suffix}${ANSI.reset}`}`;
+}
+function outputWidth(options) {
+    const detected = options.width ?? process.stdout.columns ?? DEFAULT_WIDTH;
+    return Math.max(MIN_WIDTH, Math.min(detected, DEFAULT_WIDTH));
+}
+function wrap(text, width) {
+    const lines = [];
+    for (const paragraph of text.split('\n')) {
+        const words = paragraph.trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) {
+            lines.push('');
+            continue;
+        }
+        let line = words.shift();
+        for (const word of words) {
+            if (line.length + word.length + 1 <= width)
+                line += ` ${word}`;
+            else {
+                lines.push(line);
+                line = word;
+            }
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+function field(label, value, width, indent = '  ') {
+    if (label.length >= LABEL_WIDTH) {
+        const valueIndent = `${indent}  `;
+        return [
+            `${indent}${label}`,
+            ...wrap(value, Math.max(1, width - valueIndent.length)).map((line) => `${valueIndent}${line}`),
+        ];
+    }
+    const prefix = `${indent}${label.padEnd(LABEL_WIDTH)}`;
+    const continuation = ' '.repeat(prefix.length);
+    return wrap(value, Math.max(1, width - prefix.length)).map((line, index) => `${index === 0 ? prefix : continuation}${line}`);
+}
+function readableTimestamp(value) {
+    if (value === null)
+        return 'never';
+    const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+    return match ? `${match[1]} ${match[2]} ${match[3]}` : value;
+}
+function diagnosticsBlock(diagnostics, width, indent = '  ') {
+    return diagnostics.flatMap((diagnostic) => field(diagnostic.severity === 'error' ? 'Error' : 'Warning', `${diagnostic.code}: ${diagnostic.message}`, width, indent));
+}
+function listSummary(result) {
+    const total = result.initiatives.length;
+    const malformed = result.initiatives.filter((item) => item.malformed).length;
+    return `${total} initiative${total === 1 ? '' : 's'}${malformed === 0 ? '' : ` (${malformed} malformed)`}`;
+}
+export function formatList(result, options = {}) {
+    const width = outputWidth(options);
+    const lines = [];
+    if (result.initiatives.length === 0)
+        return 'No initiatives found.';
+    const summary = listSummary(result);
+    lines.push(useColor(options) ? `${ANSI.bold}${summary}${ANSI.reset}` : summary);
+    for (const item of result.initiatives) {
+        lines.push('', initiativeHeading(item.id, item.malformed ? 'malformed' : null, options));
+        if (item.roadmap)
+            lines.push(...field('Roadmap', item.roadmap.id, width));
+        if (item.next_action)
+            lines.push(...field('Next', item.next_action, width));
+        if (item.result)
+            lines.push(...field('Result', item.result, width));
+        lines.push(...field('Updated', readableTimestamp(item.updated_at), width));
+        lines.push(...diagnosticsBlock(item.diagnostics, width));
+    }
+    if (result.diagnostics.length > 0) {
+        lines.push('', 'Workspace diagnostics');
+        lines.push(...diagnosticsBlock(result.diagnostics, width));
+    }
+    return lines.join('\n');
+}
+function formatInspection(inspection, width, options) {
+    const lines = [];
+    const state = inspection.state;
+    const marker = state === null ? (inspection.legacy ? 'legacy' : 'malformed') : inspection.archived ? 'archived' : null;
+    lines.push(initiativeHeading(inspection.id, marker, options));
+    lines.push(...field(inspection.shape === 'file' ? 'File' : 'Folder', inspection.dir, width));
+    if (inspection.roadmap)
+        lines.push(...field('Roadmap', `${inspection.roadmap.id} (${inspection.roadmap.path})`, width));
+    if (state) {
+        if (state.next_action)
+            lines.push(...field('Next', state.next_action, width));
+        if (state.result)
+            lines.push(...field('Result', state.result, width));
+        if (state.refs.length > 0)
+            lines.push(...field('Refs', state.refs.join(', '), width));
+        lines.push(...field('Updated', readableTimestamp(state.updated_at), width));
+    }
+    lines.push('', 'Artifacts');
+    for (const artifact of inspection.artifacts) {
+        lines.push(`    ${artifact.path}  ${artifact.type ?? artifact.role}`);
+    }
+    if (inspection.repositories.length > 0)
+        lines.push('', 'Repositories');
+    for (const repo of inspection.repositories) {
+        const { recorded, observed } = repo;
+        const seen = !observed.repository ? 'repository unavailable' : location(observed.path, observed.kind);
+        const changes = observed.changedFiles.length > 0 ? `, ${observed.changedFiles.length} changed file(s)` : '';
+        lines.push(...field(recorded.path, `${recorded.branch}: ${seen}${changes}`, width));
+    }
+    if (inspection.diagnostics.length > 0) {
+        lines.push('', 'Diagnostics');
+        lines.push(...diagnosticsBlock(inspection.diagnostics, width));
+    }
+    return lines;
+}
+function location(dir, kind) {
+    if (dir === null)
+        return 'not checked out';
+    const labels = { canonical: 'canonical checkout', grind: 'worktree', app: 'app worktree', other: 'worktree' };
+    return `${labels[kind ?? 'other']} ${dir}`;
+}
+function repositoryInitiative(item, width) {
+    return [
+        ...field(item.id, `${item.branch}: ${location(item.path, item.kind)}`, width),
+        ...(item.next_action ? field('', item.next_action, width, '    ') : []),
+    ];
+}
+function formatRepositoryStatus(result, width, options) {
+    const lines = [useColor(options) ? `${ANSI.bold}${result.repository}${ANSI.reset}` : result.repository];
+    lines.push(...field('Checkout', `${result.checkout.path} (${result.checkout.kind}) on ${result.checkout.branch ?? 'detached HEAD'}`, width));
+    if (result.owner) {
+        lines.push(...field('Init', result.owner.id, width));
+        if (result.owner.next_action)
+            lines.push(...field('Next', result.owner.next_action, width));
+    }
+    else {
+        lines.push(...field('Init', result.owners.length > 1 ? `ambiguous: ${result.owners.join(', ')}` : 'none owns this branch', width));
+    }
+    if (result.initiatives.length > 0) {
+        lines.push('', 'Other inits in this repository');
+        for (const item of result.initiatives)
+            lines.push(...repositoryInitiative(item, width));
+    }
+    return lines;
+}
+export function formatStatus(result, options = {}) {
+    const width = outputWidth(options);
+    if (result.kind === 'repository')
+        return formatRepositoryStatus(result, width, options).join('\n');
+    const lines = formatInspection(result.inspection, width, options);
+    lines.splice(1, 0, ...field('Resolved', `via ${result.resolution.source}`, width));
+    for (const operation of result.pendingOperations) {
+        lines.push(...field('Pending', `${operation.kind} operation ${operation.id}: ${operation.step}`, width));
+    }
+    const { idleDays, blockers } = result.archive;
+    if (!result.inspection.archived && idleDays !== null && idleDays >= ARCHIVE_AFTER_DAYS) {
+        lines.push(...field('Archive', blockers.length === 0 ? `idle for ${idleDays} days; grind archive checks GitHub` : blockers.join('; '), width));
+    }
+    return lines.join('\n');
+}
+/** What `worktree` did, apart from the path it prints. */
+export function formatWorktree(result) {
+    const lines = [];
+    if (result.created)
+        lines.push(`Created a worktree for ${result.initiative} on ${result.branch} (${result.branchOrigin} branch).`);
+    if (result.recorded)
+        lines.push(`Recorded ${result.repository} on ${result.branch} in the ledger of ${result.initiative}; save it.`);
+    for (const link of result.instructionLinks.filter((item) => item.status === 'created' || item.status === 'replaced')) {
+        lines.push(`Linked ${link.link} -> ${link.target}`);
+    }
+    lines.push(...result.warnings.map((warning) => `Warning: ${warning}`));
+    return lines.join('\n');
+}
+export function formatSwitch(result) {
+    if (!result.switched)
+        return `${result.initiative} is already in the foreground at ${result.canonical}.`;
+    const lines = [`${result.initiative} (${result.branch}) is now in the foreground at ${result.canonical}.`];
+    if (result.takenFrom)
+        lines.push(`Taken from ${result.takenFrom.path}, which is left in place with a detached HEAD.`);
+    const previous = result.previous;
+    if (previous?.path)
+        lines.push(`${previous.initiative} (${previous.branch}) moved to the background at ${previous.path}.`);
+    else if (previous?.branch)
+        lines.push(`${previous.branch} is no longer checked out; no init owns it alone, so no worktree was created.`);
+    if (result.recorded)
+        lines.push(`Recorded ${result.repository} on ${result.branch} in the ledger of ${result.initiative}; save it.`);
+    lines.push(...result.warnings.map((warning) => `Note: ${warning}`));
+    return lines.join('\n');
+}
+export function formatRepositoryInitiatives(result, options = {}) {
+    const width = outputWidth(options);
+    const all = [...(result.owner ? [result.owner] : []), ...result.initiatives];
+    if (all.length === 0)
+        return `No init tracks a branch of ${result.repository}.`;
+    return [`Inits tracking ${result.repository}`, ...all.flatMap((item) => repositoryInitiative(item, width))].join('\n');
+}
+export function formatNotes(result) {
+    if (result.notes.length === 0)
+        return `${result.initiative} has no review notes.`;
+    return [
+        `${result.notes.length} review note(s) for ${result.initiative}`,
+        ...result.notes.flatMap((note) => [
+            '',
+            `${note.id} @${note.repository}:${note.path}#${note.start}${note.end === note.start ? '' : `-${note.end}`}`,
+            ...(note.anchor === null ? [] : [`> ${note.anchor}`]),
+            note.body,
+        ]),
+    ].join('\n');
+}
+function mb(kb) {
+    return `${(kb / 1024).toFixed(1)} MB`;
+}
+export function formatPrune(result) {
+    const lines = result.candidates.map((item) => `${result.dryRun ? 'Would remove' : 'Candidate'} ${item.path} (${item.branch ?? 'detached'}, ${mb(item.sizeKb)}): ${item.reason}`);
+    lines.push(...result.failed.map((item) => `Failed to remove ${item.path}: ${item.reasons.join('; ')}`));
+    lines.push(...result.skipped.map((item) => `Kept ${item.path} (${item.branch ?? 'detached'}): ${item.reasons.join('; ')}`));
+    lines.push(result.dryRun
+        ? `${result.candidates.length} worktree(s) reclaimable, ${mb(result.totalKb)} in total (dry run; nothing removed).`
+        : `Removed ${result.removed.length} of ${result.candidates.length} worktree(s), reclaimed ${mb(result.reclaimedKb)}.`);
+    return lines.join('\n');
+}
+export function formatMigration(result) {
+    const lines = result.migrated.map((item) => `${item.id}: ${result.dryRun ? 'would remove' : 'removed'} ${item.removed.join(', ')}${item.closure === null ? '' : `; ${result.dryRun ? 'would log' : 'logged'} "${item.closure}"`}`);
+    lines.push(...result.failed.map((item) => `${item.id}: left unchanged: ${item.error}`));
+    lines.push(`${result.migrated.length} init(s) ${result.dryRun ? 'would change' : 'changed'}, ${result.unchanged} already current, ${result.failed.length} left for manual repair.${result.dryRun ? ' Dry run; nothing was written.' : ' Review the changes with git diff and commit them.'}`);
+    return lines.join('\n');
+}
+//# sourceMappingURL=format.js.map
