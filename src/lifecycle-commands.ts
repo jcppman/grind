@@ -5,12 +5,14 @@ import { ARCHIVE_FOLDER } from './discovery.ts';
 import { GrindError } from './errors.ts';
 import { finished, runGh, type FinishedResult, type GhRunner } from './finished.ts';
 import { git } from './git.ts';
+import { planLinkRewrites, stageLinkRewrite, type LinkRewrite, type PathMove } from './inbound-links.ts';
 import { ledgerFile, ownedPaths } from './init-files.ts';
 import { inspectInitiative, type InitiativeInspection } from './inspect.ts';
 import { endsClosed } from './log.ts';
 import { readNotes } from './notes.ts';
 import { initiativeReviewReferences } from './review-store.ts';
 import {
+  atomicWriteFile,
   deleteOperation,
   newArchiveOperation,
   readPendingOperations,
@@ -33,15 +35,16 @@ export interface ArchiveReadiness {
   blockers: string[];
 }
 
-async function commitScoped(workspace: Workspace, paths: string[], message: string): Promise<string | null> {
+async function commitScoped(workspace: Workspace, paths: string[], rewrites: LinkRewrite[], message: string): Promise<string | null> {
   const relative = paths.map((item) => `:(literal)${toPosix(path.relative(workspace.stateGitRoot, item))}`);
   for (let index = 0; index < paths.length; index += 1) {
     if (await lstat(paths[index] as string).catch(() => null)) await checkedGit(workspace.stateGitRoot, 'add', '-A', '--', relative[index] as string);
     else await checkedGit(workspace.stateGitRoot, 'rm', '-r', '--cached', '--ignore-unmatch', '--', relative[index] as string);
   }
+  for (const rewrite of rewrites) await stageLinkRewrite(workspace.stateGitRoot, rewrite);
   const staged = await checkedGit(workspace.stateGitRoot, 'diff', '--cached', '--name-only', '-z');
   if (!staged) return null;
-  const allowed = paths.map((item) => toPosix(path.relative(workspace.stateGitRoot, item)));
+  const allowed = [...paths, ...rewrites.map((rewrite) => rewrite.file)].map((item) => toPosix(path.relative(workspace.stateGitRoot, item)));
   const unexpected = staged.split('\0').filter(Boolean).filter((item) => !allowed.some((scope) => item === scope || item.startsWith(`${scope}/`)));
   if (unexpected.length > 0) throw new GrindError('INDEX_NOT_CLEAN', 'State index contains changes outside this lifecycle operation', { unexpected });
   const result = await git(['commit', '-m', message], workspace.stateGitRoot);
@@ -52,16 +55,6 @@ async function commitScoped(workspace: Workspace, paths: string[], message: stri
     });
   }
   return (await checkedGit(workspace.stateGitRoot, 'rev-parse', 'HEAD')).trim();
-}
-
-/** Runs an operation's first atomic change; when it fails nothing has changed, so its journal must not block later operations. */
-async function undoingJournal(workspace: Workspace, operation: OperationRecord, change: () => Promise<void>): Promise<void> {
-  try {
-    await change();
-  } catch (error) {
-    await deleteOperation(workspace, operation.id);
-    throw error;
-  }
 }
 
 async function assertInitialIndexClean(workspace: Workspace): Promise<void> {
@@ -96,7 +89,7 @@ export interface ArchiveResult {
   commit: string | null;
 }
 
-/** Moves a finished init that has been idle for 60 days to `_archive/`, or resumes an interrupted move. */
+/** Moves a finished init that has been idle for 60 days to `_archive/` and updates the links to it, or resumes an interrupted move. */
 export async function archiveCommand(context: CommandContext, identifier?: string, gh: GhRunner = runGh): Promise<ArchiveResult> {
   const pending = await readPendingOperations(context.workspace);
   if (pending.length > 0) {
@@ -133,7 +126,7 @@ async function resumeArchive(workspace: Workspace, operation: OperationRecord): 
   const sources = ownedPaths({ dir: source, shape });
   const destinations = ownedPaths({ dir: destination, shape });
   return withLifecycleLocks(workspace, [], operation.id, async () => {
-    const moves: Array<{ from: string; to: string }> = [];
+    const moves: PathMove[] = [];
     for (const [index, from] of sources.entries()) {
       const to = destinations[index] as string;
       const fromExists = await lstat(from).catch(() => null);
@@ -143,18 +136,32 @@ async function resumeArchive(workspace: Workspace, operation: OperationRecord): 
       else if (index === 0 && !toExists) throw new GrindError('OPERATION_INVALID', 'Neither archive source nor destination exists');
     }
     const [first, ...rest] = moves;
-    if (first !== undefined) {
-      await writeOperation(workspace, operation);
-      const move = async ({ from, to }: { from: string; to: string }) => {
-        await mkdir(path.dirname(to), { recursive: true });
-        await rename(from, to);
-      };
-      if (first.from === source) await undoingJournal(workspace, operation, () => move(first));
-      else await move(first);
-      for (const item of rest) await move(item);
+    const journaled = JSON.parse(operation.details?.['rewrites'] ?? '[]') as string[];
+    const rewrites = await planLinkRewrites(workspace, sources.map((from, index) => ({ from, to: destinations[index] as string })), journaled);
+    const files = [...new Set([...journaled, ...rewrites.map((rewrite) => rewrite.file)])];
+    const current: OperationRecord = { ...operation, details: { ...operation.details, rewrites: JSON.stringify(files) } };
+    const move = async ({ from, to }: PathMove) => {
+      await mkdir(path.dirname(to), { recursive: true });
+      await rename(from, to);
+    };
+    await writeOperation(workspace, current);
+    const applied: LinkRewrite[] = [];
+    try {
+      for (const rewrite of rewrites) {
+        if (rewrite.after === rewrite.before) continue;
+        await atomicWriteFile(rewrite.file, rewrite.after);
+        applied.push(rewrite);
+      }
+      if (first !== undefined) await move(first);
+    } catch (error) {
+      for (const rewrite of applied) await atomicWriteFile(rewrite.file, rewrite.before);
+      // Files journaled by an interrupted run may still hold its rewrites, so only a run without any leaves nothing to resume.
+      if (first?.from === source && journaled.length === 0) await deleteOperation(workspace, operation.id);
+      throw error;
     }
-    await writeOperation(workspace, updateOperation(operation, 'moved'));
-    const commit = await commitScoped(workspace, [...sources, ...destinations], `Archive ${operation.target}`);
+    for (const item of rest) await move(item);
+    await writeOperation(workspace, updateOperation(current, 'moved'));
+    const commit = await commitScoped(workspace, [...sources, ...destinations], rewrites, `Archive ${operation.target}`);
     await deleteOperation(workspace, operation.id);
     return { id: operation.target, archivedId: `${ARCHIVE_FOLDER}/${operation.target}`, dir: destination, commit };
   });
