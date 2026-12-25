@@ -27,6 +27,7 @@ import { listInitiatives, type InitiativeEntry } from './discovery.ts';
 import { GrindError } from './errors.ts';
 import { editFrontmatter } from './frontmatter.ts';
 import { git, gitChangedFiles } from './git.ts';
+import { ledgerFile } from './init-files.ts';
 import type { RepositoryEntry } from './ledger.ts';
 import { atomicWriteFile, withLifecycleLocks } from './operations.ts';
 import { pathExists, toPosix } from './paths.ts';
@@ -93,7 +94,7 @@ async function trackedRepository(context: CommandContext, entry: InitiativeEntry
 
 /** Adds the repository and branch to the ledger; the caller holds the state lock. */
 async function recordRepository(tracked: TrackedRepository): Promise<void> {
-  const ledger = path.join(tracked.entry.dir, 'ledger.md');
+  const ledger = ledgerFile(tracked.entry);
   const raw = await readFile(ledger, 'utf8');
   await atomicWriteFile(ledger, editFrontmatter(raw, (document) => {
     document.addIn(['grind', 'repositories'], document.createNode({ path: tracked.checkout.repositoryPath, branch: tracked.branch, pull_request: null }));

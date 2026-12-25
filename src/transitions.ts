@@ -1,6 +1,7 @@
 import { stringify } from 'yaml';
 import { GrindError } from './errors.ts';
 import { isRecord, parseFrontmatter } from './frontmatter.ts';
+import { SINGLE_FILE_INIT_TYPE } from './ledger.ts';
 
 export interface CloseInput {
   outcome: 'delivered' | 'abandoned';
@@ -41,21 +42,18 @@ export function assertVerification(grind: Record<string, unknown>, outcome: Clos
 
 export function closeLedger(raw: string, input: CloseInput): string {
   const { data, grind, body } = ledgerParts(raw);
-  if (grind['status'] !== 'open') throw new GrindError('UNSUPPORTED_OPERATION', 'Only an open initiative can be closed');
+  const card = data['type'] === SINGLE_FILE_INIT_TYPE;
+  if (card ? isRecord(grind['closed']) : grind['status'] !== 'open') throw new GrindError('UNSUPPORTED_OPERATION', 'Only an open initiative can be closed');
   assertVerification(grind, input.outcome);
   for (const key of ['phase', 'current_task', 'next_action']) {
-    if (typeof grind[key] !== 'string' || (grind[key] as string).trim() === '') {
+    if (!card && (typeof grind[key] !== 'string' || (grind[key] as string).trim() === '')) {
       throw new GrindError('ARTIFACT_INVALID', `Open ledger requires grind.${key} before closing`);
     }
   }
-  grind['resume'] = {
-    phase: grind['phase'],
-    current_task: grind['current_task'],
-    next_action: grind['next_action'],
-  };
-  delete grind['phase'];
-  delete grind['current_task'];
-  delete grind['next_action'];
+  const resume = Object.fromEntries(['phase', 'current_task', 'next_action'].filter((key) => key in grind).map((key) => [key, grind[key]]));
+  if (Object.keys(resume).length > 0) grind['resume'] = resume;
+  for (const key of Object.keys(resume)) delete grind[key];
+  if (card) grind['lane'] = 'done';
   grind['status'] = 'closed';
   grind['updated_at'] = input.updatedAt;
   grind['result'] = input.result;

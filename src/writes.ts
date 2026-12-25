@@ -8,6 +8,7 @@ import type { CommandContext } from './commands.ts';
 import { GrindError, type Diagnostic } from './errors.ts';
 import { editFrontmatter } from './frontmatter.ts';
 import { git } from './git.ts';
+import { ledgerFile, ownedPaths, type InitLocation } from './init-files.ts';
 import { isLane, SINGLE_FILE_INIT_TYPE, type Lane } from './ledger.ts';
 import { isContainedRelativePath, pathsBelow, resolveWithin, toPosix } from './paths.ts';
 import { assertNoPendingOperation, atomicWriteFile, withLifecycleLocks } from './operations.ts';
@@ -34,13 +35,12 @@ export async function rejectSymlinks(base: string, target: string): Promise<void
   }
 }
 
-export async function validateForWrite(workspace: Workspace, target: string): Promise<void> {
-  await rejectSymlinks(workspace.initiativesDir, target);
-  const info = await lstat(target);
-  if (info.isDirectory()) {
-    await rejectNestedRepositories(target);
+export async function validateForWrite(workspace: Workspace, init: InitLocation): Promise<void> {
+  for (const target of ownedPaths(init)) {
+    await rejectSymlinks(workspace.initiativesDir, target);
+    if ((await lstat(target).catch(() => null))?.isDirectory()) await rejectNestedRepositories(target);
   }
-  const record = await readInitiative(target, { workspace });
+  const record = await readInitiative(init.dir, { workspace });
   const invalid = record.diagnostics.filter((d) => d.severity === 'error' || d.code === 'LEGACY_RECORD' || d.code === 'TYPE_MISMATCH');
   if (invalid.length > 0 || !record.ledgerState?.state) {
     throw new GrindError('ARTIFACT_INVALID', 'Repair initiative artifacts before writing', { diagnostics: invalid });
@@ -103,7 +103,7 @@ export async function createCommand(context: CommandContext, name: string, scope
     };
     try {
       for (const [file, content] of Object.entries(files)) await writeFile(path.join(dir, file), content, { flag: 'wx' });
-      await validateForWrite(workspace, dir);
+      await validateForWrite(workspace, { dir, shape: 'folder' });
     } catch (error) {
       throw new GrindError('WRITE_FAILED', `Creation is incomplete at ${dir}; inspect it before retrying. ${(error as Error).message}`, { dir });
     }
@@ -131,16 +131,14 @@ export async function saveCommand(
     if ((await checkedGit(root, 'diff', '--cached', '--name-only', '-z')).length) {
       throw new GrindError('INDEX_NOT_CLEAN', 'State repository has staged changes; resolve the index before saving');
     }
-    await validateForWrite(workspace, initiative.dir);
-    const relative = toPosix(path.relative(root, initiative.dir));
-    const pathspec = `:(literal)${relative}`;
-    if (!(await checkedGit(root, 'status', '--porcelain', '--untracked-files=all', '--', pathspec))) {
+    await validateForWrite(workspace, initiative);
+    const pathspecs = await changedPathspecs(root, initiative);
+    if (pathspecs.length === 0) {
       return { id: initiative.id, saved: false, commit: null, warnings: [] };
     }
-    const ledgerFile = initiative.shape === 'file' ? initiative.dir : path.join(initiative.dir, 'ledger.md');
-    const { warnings } = await checkChangedBlobs(root, initiative.dir, { allowBlobs: options.allowBlobs === true });
-    await stampUpdatedAt(ledgerFile);
-    await checkedGit(root, 'add', '-A', '--', pathspec);
+    const { warnings } = await checkChangedBlobs(root, ownedPaths(initiative), { allowBlobs: options.allowBlobs === true });
+    await stampUpdatedAt(ledgerFile(initiative));
+    await checkedGit(root, 'add', '-A', '--', ...new Set([...pathspecs, literalPathspec(root, ledgerFile(initiative))]));
     const staged = await checkedGit(root, 'diff', '--cached', '--name-only', '-z');
     if (!staged) return { id: initiative.id, saved: false, commit: null, warnings };
     const result = await git(['commit', '-m', message], root);
@@ -219,7 +217,7 @@ export async function createSingleFileCommand(
     };
     const content = `---\n${stringify(frontmatter)}---\n\n# ${slug}\n\n`;
     await writeFile(file, content, { flag: 'wx' });
-    await validateForWrite(workspace, file);
+    await validateForWrite(workspace, { dir: file, shape: 'file' });
 
     let committed = false;
     let commit: string | null = null;
@@ -244,7 +242,7 @@ export async function moveLaneCommand(
   return withStateLock(workspace, async () => {
     const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
     if (initiative.archived) throw new GrindError('UNSUPPORTED_OPERATION', 'Archived initiatives are read-only');
-    const targetFile = initiative.shape === 'file' ? initiative.dir : path.join(initiative.dir, 'ledger.md');
+    const targetFile = ledgerFile(initiative);
     await rejectSymlinks(workspace.initiativesDir, targetFile);
     const raw = await readFile(targetFile, 'utf8');
     let updated: string;
@@ -258,7 +256,7 @@ export async function moveLaneCommand(
     }
     await atomicWriteFile(targetFile, updated);
     try {
-      await validateForWrite(workspace, initiative.dir);
+      await validateForWrite(workspace, initiative);
     } catch (error) {
       await atomicWriteFile(targetFile, raw);
       throw error;
@@ -282,7 +280,7 @@ export async function updateInitCommand(
   return withStateLock(workspace, async () => {
     const { initiative } = await resolveInitiative({ ...context, identifier });
     if (initiative.archived) throw new GrindError('UNSUPPORTED_OPERATION', 'Archived initiatives are read-only');
-    const targetFile = initiative.shape === 'file' ? initiative.dir : path.join(initiative.dir, 'ledger.md');
+    const targetFile = ledgerFile(initiative);
     await rejectSymlinks(workspace.initiativesDir, targetFile);
     const raw = await readFile(targetFile, 'utf8');
     let updated: string;
@@ -300,7 +298,7 @@ export async function updateInitCommand(
     }
     await atomicWriteFile(targetFile, updated);
     try {
-      await validateForWrite(workspace, initiative.dir);
+      await validateForWrite(workspace, initiative);
     } catch (error) {
       await atomicWriteFile(targetFile, raw);
       throw error;
@@ -311,6 +309,19 @@ export async function updateInitCommand(
     const res = await commitScopedPath(workspace, targetFile, `Update ${initiative.id}`);
     return { id: initiative.id, ...res };
   });
+}
+
+function literalPathspec(root: string, target: string): string {
+  return `:(literal)${toPosix(path.relative(root, target))}`;
+}
+
+/** The init's own paths that differ from HEAD. */
+async function changedPathspecs(root: string, init: InitLocation): Promise<string[]> {
+  const changed: string[] = [];
+  for (const pathspec of ownedPaths(init).map((target) => literalPathspec(root, target))) {
+    if (await checkedGit(root, 'status', '--porcelain', '--untracked-files=all', '--', pathspec)) changed.push(pathspec);
+  }
+  return changed;
 }
 
 async function commitScopedPath(

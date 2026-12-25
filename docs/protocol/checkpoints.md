@@ -135,6 +135,7 @@ workers record durable findings with `grind contribute [initiative] --title <tit
 [--body <text> | --body-file <path>] [--revision <sha>] [--pr <url>]`. Each
 contribution writes a standalone `type: Contribution` file under `updates/` and commits
 only that file, without touching `ledger.md` or pre-existing staged changes.
+For a single-file init `<name>.md`, the folder is `<name>.updates/` beside the file.
 
 `grind context` includes pending contributions under `updates/` separately from
 `ledger.md`. When the checkpoint owner reconciles them into `ledger.md`, remove only

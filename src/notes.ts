@@ -6,12 +6,12 @@ import type { CommandContext } from './commands.ts';
 import type { InitiativeEntry } from './discovery.ts';
 import { GrindError } from './errors.ts';
 import { parseFrontmatter } from './frontmatter.ts';
+import { notesFile, type InitLocation } from './init-files.ts';
 import { atomicWriteFile } from './operations.ts';
 import { isContainedRelativePath, normalizeRepositoryPath, toPosix } from './paths.ts';
 import { branchOwners, resolveIdentifierOrFragment, resolveInitiative, tracksPath } from './resolve.ts';
 import { withStateLock } from './writes.ts';
 
-export const NOTES_FILENAME = 'notes.md';
 const NOTES_TEMPLATE = '---\ntype: Review Notes\n---\n\n# Review notes\n';
 const NOTE_HEADING = /^## (n\d+) @(\S+?):(.+)#(\d+)(?:-(\d+))?\s*$/;
 const SECTION_HEADING = /^#{1,2} /;
@@ -34,13 +34,9 @@ interface NoteBlock {
   to: number;
 }
 
-function notesPath(dir: string): string {
-  return path.join(dir, NOTES_FILENAME);
-}
-
-async function readRaw(dir: string): Promise<string | null> {
-  return readFile(notesPath(dir), 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+async function readRaw(init: InitLocation): Promise<string | null> {
+  return readFile(notesFile(init), 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
     throw error;
   });
 }
@@ -84,9 +80,8 @@ function parseBlocks(raw: string): NoteBlock[] {
   return blocks;
 }
 
-/** Review notes recorded for the initiative in `dir`. */
-export async function readNotes(dir: string): Promise<ReviewNote[]> {
-  const raw = await readRaw(dir);
+export async function readNotes(init: InitLocation): Promise<ReviewNote[]> {
+  const raw = await readRaw(init);
   return raw === null ? [] : parseBlocks(raw).map((block) => block.note);
 }
 
@@ -133,13 +128,13 @@ export async function addNote(context: CommandContext, input: AddNoteInput): Pro
   if (entry.archived) throw new GrindError('UNSUPPORTED_OPERATION', 'Archived initiatives are read-only');
   const range = `${input.start}${input.end === input.start ? '' : `-${input.end}`}`;
   return withStateLock(context.workspace, async () => {
-    const raw = (await readRaw(entry.dir)) ?? NOTES_TEMPLATE;
+    const raw = (await readRaw(entry)) ?? NOTES_TEMPLATE;
     const id = nextId(parseBlocks(raw).map((block) => block.note));
     const reference = `@${checkout.repositoryPath}:${relative}#${range}`;
     const separator = raw.endsWith('\n\n') ? '' : raw.endsWith('\n') ? '\n' : '\n\n';
     const block = `## ${id} ${reference}\n> ${lines[input.start - 1] as string}\n\n${comment}\n`;
-    await atomicWriteFile(notesPath(entry.dir), `${raw}${separator}${block}`);
-    return { id, initiative: entry.id, reference, notes: notesPath(entry.dir) };
+    await atomicWriteFile(notesFile(entry), `${raw}${separator}${block}`);
+    return { id, initiative: entry.id, reference, notes: notesFile(entry) };
   });
 }
 
@@ -166,7 +161,7 @@ export async function listNotes(context: CommandContext, identifier?: string): P
   const record = await readInitiative(initiative.dir, { workspace: context.workspace });
   const repositories = record.ledgerState?.state?.repositories ?? [];
   const notes: ListedNote[] = [];
-  for (const note of await readNotes(initiative.dir)) {
+  for (const note of await readNotes(initiative)) {
     const recorded = repositories.find((repository) => tracksPath(repository, note.repository));
     let file: string | null = null;
     if (recorded !== undefined) {
@@ -183,10 +178,10 @@ export async function listNotes(context: CommandContext, identifier?: string): P
 export async function resolveNote(context: CommandContext, id: string, identifier?: string): Promise<{ initiative: string; id: string }> {
   const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
   return withStateLock(context.workspace, async () => {
-    const raw = await readRaw(initiative.dir);
+    const raw = await readRaw(initiative);
     const block = raw === null ? undefined : parseBlocks(raw).find((item) => item.note.id === id);
     if (raw === null || block === undefined) throw new GrindError('NOTE_INVALID', `${initiative.id} has no note ${id}`, { initiative: initiative.id, id });
-    await atomicWriteFile(notesPath(initiative.dir), `${raw.slice(0, block.from)}${raw.slice(block.to)}`);
+    await atomicWriteFile(notesFile(initiative), `${raw.slice(0, block.from)}${raw.slice(block.to)}`);
     return { initiative: initiative.id, id };
   });
 }

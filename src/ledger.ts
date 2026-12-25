@@ -233,6 +233,7 @@ export function validateSingleFileInit(
 
   const refs = parseOptionalStringList(grind['refs'], 'grind.refs', fail);
   const memories = parseOptionalStringList(grind['memories'], 'grind.memories', fail);
+  const closed = parseClosure(grind['closed'], fail);
   const repositories = grind['repositories'] === undefined
     ? []
     : parseRepositories(grind['repositories'], fail);
@@ -251,7 +252,7 @@ export function validateSingleFileInit(
       current_task: getString(grind, 'current_task'),
       next_action: getString(grind, 'next_action'),
       result: getString(grind, 'result'),
-      closed: null,
+      closed,
       repositories: repositories as RepositoryEntry[],
     },
     legacy: false,

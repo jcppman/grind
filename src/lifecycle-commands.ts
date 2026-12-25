@@ -1,10 +1,10 @@
 import { lstat, mkdir, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { readInitiative } from './artifacts.ts';
 import { checkChangedBlobs } from './blobs.ts';
 import type { CommandContext } from './commands.ts';
 import { GrindError, type Diagnostic } from './errors.ts';
 import { git } from './git.ts';
+import { ledgerFile, ownedPaths } from './init-files.ts';
 import { inspectInitiative, type InitiativeInspection } from './inspect.ts';
 import { readNotes } from './notes.ts';
 import { initiativeReviewReferences } from './review-store.ts';
@@ -40,8 +40,9 @@ export interface ArchiveEligibility {
   blockers: string[];
 }
 
-function ledgerPath(inspection: InitiativeInspection): string {
-  return path.join(inspection.dir, 'ledger.md');
+/** A card moved to the done lane has no closure record yet, so it can still be closed. */
+function isClosed(inspection: InitiativeInspection): boolean {
+  return inspection.shape === 'file' ? inspection.state?.closed != null : inspection.state?.status === 'closed';
 }
 
 async function commitScoped(workspace: Workspace, paths: string[], message: string): Promise<string | null> {
@@ -63,6 +64,16 @@ async function commitScoped(workspace: Workspace, paths: string[], message: stri
     });
   }
   return (await checkedGit(workspace.stateGitRoot, 'rev-parse', 'HEAD')).trim();
+}
+
+/** Runs an operation's first atomic change; when it fails nothing has changed, so its journal must not block later operations. */
+async function undoingJournal(workspace: Workspace, operation: OperationRecord, change: () => Promise<void>): Promise<void> {
+  try {
+    await change();
+  } catch (error) {
+    await deleteOperation(workspace, operation.id);
+    throw error;
+  }
 }
 
 async function assertInitialIndexClean(workspace: Workspace): Promise<void> {
@@ -95,14 +106,14 @@ async function closeInitiative(context: CommandContext, identifier: string | und
   }
   const { initiative } = await resolveInitiative({ ...context, ...(identifier === undefined ? {} : { identifier }) });
   const inspection = await inspectInitiative(context.workspace, initiative);
-  if (inspection.archived || inspection.state?.status !== 'open') throw new GrindError('UNSUPPORTED_OPERATION', 'Only an open, unarchived initiative can be closed');
-  await validateForWrite(context.workspace, initiative.dir);
+  if (inspection.archived || inspection.state === null || isClosed(inspection)) throw new GrindError('UNSUPPORTED_OPERATION', 'Only an open, unarchived initiative can be closed');
+  await validateForWrite(context.workspace, initiative);
   const invalid = inspection.diagnostics.filter((item) => item.severity === 'error');
   if (invalid.length > 0) throw new GrindError('ARTIFACT_INVALID', 'Repair initiative and repository records before closing', { diagnostics: invalid });
   assertVerification({ ...inspection.state }, options.outcome);
   await assertInitialIndexClean(context.workspace);
-  const { warnings } = await checkChangedBlobs(context.workspace.stateGitRoot, initiative.dir, { allowBlobs: options.allowBlobs === true });
-  const pendingNotes = (await readNotes(inspection.dir)).length;
+  const { warnings } = await checkChangedBlobs(context.workspace.stateGitRoot, ownedPaths(initiative), { allowBlobs: options.allowBlobs === true });
+  const pendingNotes = (await readNotes(inspection)).length;
   if (options.notes === 'handled' && pendingNotes > 0) {
     throw new GrindError('PENDING_NOTES', `${pendingNotes} unresolved note(s) remain in notes.md; handle them or use --notes parked`);
   }
@@ -113,7 +124,6 @@ async function closeInitiative(context: CommandContext, identifier: string | und
   const date = options.date ?? new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new GrindError('USAGE', '--date must be YYYY-MM-DD');
   const operation = newLifecycleOperation('close', inspection.id, { outcome: options.outcome, result: options.result, notes: options.notes, date });
-  await writeOperation(context.workspace, operation);
   const closed = await resumeClose(context.workspace, operation);
   return { ...closed, warnings };
 }
@@ -126,17 +136,17 @@ async function resumeClose(workspace: Workspace, operation: OperationRecord) {
     throw new GrindError('OPERATION_INVALID', 'Close journal lacks required transition details');
   }
   return withLifecycleLocks(workspace, [], operation.id, async () => {
-    const file = ledgerPath(inspection);
-    const raw = await readFile(file, 'utf8');
-    if (inspection.state?.status === 'open') {
-      await atomicWriteFile(file, closeLedger(raw, {
+    if (inspection.state === null) throw new GrindError('OPERATION_INVALID', `Cannot reconcile closure for ${operation.target}`);
+    if (!isClosed(inspection)) {
+      const file = ledgerFile(inspection);
+      const updated = closeLedger(await readFile(file, 'utf8'), {
         outcome: details['outcome'] as CloseInput['outcome'], result: details['result'] as string, date: details['date'] as string, updatedAt: new Date().toISOString(),
-      }));
-    } else if (inspection.state?.status !== 'closed') {
-      throw new GrindError('OPERATION_INVALID', `Cannot reconcile closure for ${operation.target}`);
+      });
+      await writeOperation(workspace, operation);
+      await undoingJournal(workspace, operation, () => atomicWriteFile(file, updated));
     }
     await writeOperation(workspace, updateOperation(operation, 'ledger-closed'));
-    const commit = await commitScoped(workspace, [inspection.dir], `Close ${operation.target}`);
+    const commit = await commitScoped(workspace, ownedPaths(inspection), `Close ${operation.target}`);
     await deleteOperation(workspace, operation.id);
     return { id: operation.target, status: 'closed' as const, commit, notes: details['notes'] };
   });
@@ -158,7 +168,7 @@ export async function inspectArchiveEligibility(workspace: Workspace, inspection
   blockers.push(...inspection.diagnostics.filter((item) => item.severity === 'error').map((item) => item.message));
   const pending = (await readPendingOperations(workspace)).filter((operation) => operation.target === inspection.id);
   if (pending.length > 0) blockers.push('a lifecycle operation is pending');
-  if ((await readNotes(inspection.dir)).length > 0) blockers.push('unresolved notes remain in notes.md');
+  if ((await readNotes(inspection)).length > 0) blockers.push('unresolved notes remain in notes.md');
   const reviews = await initiativeReviewReferences(workspace.root, inspection.id).catch(() => null);
   if (reviews === null) blockers.push('submitted reviews could not be read');
   else if (reviews.length > 0) blockers.push('submitted review batches are unresolved');
@@ -181,10 +191,8 @@ export async function archiveCommand(context: CommandContext, identifier?: strin
   const eligibility = await inspectArchiveEligibility(context.workspace, inspection);
   if (!eligibility.eligible) throw new GrindError('ARCHIVE_BLOCKED', `${inspection.id} is not eligible for archival: ${eligibility.blockers.join('; ')}`, eligibility);
   await assertInitialIndexClean(context.workspace);
-  const destination = path.join(context.workspace.initiativesDir, '_archive', ...inspection.id.split('/'));
-  if (await lstat(destination).catch(() => null)) throw new GrindError('ARCHIVE_BLOCKED', `Archive destination already exists: ${destination}`);
-  const operation = newLifecycleOperation('archive', inspection.id, { source: inspection.dir, destination });
-  await writeOperation(context.workspace, operation);
+  const destination = path.join(context.workspace.initiativesDir, '_archive', ...`${inspection.id}${inspection.shape === 'file' ? '.md' : ''}`.split('/'));
+  const operation = newLifecycleOperation('archive', inspection.id, { source: inspection.dir, destination, shape: inspection.shape });
   return resumeArchive(context.workspace, operation);
 }
 
@@ -192,17 +200,32 @@ async function resumeArchive(workspace: Workspace, operation: OperationRecord) {
   const source = operation.details?.['source'];
   const destination = operation.details?.['destination'];
   if (source === undefined || destination === undefined) throw new GrindError('OPERATION_INVALID', 'Archive journal lacks source or destination');
+  const shape = operation.details?.['shape'] === 'file' ? 'file' : 'folder';
+  const sources = ownedPaths({ dir: source, shape });
+  const destinations = ownedPaths({ dir: destination, shape });
   return withLifecycleLocks(workspace, [], operation.id, async () => {
-    const sourceExists = await lstat(source).catch(() => null);
-    const destinationExists = await lstat(destination).catch(() => null);
-    if (sourceExists && destinationExists) throw new GrindError('ARCHIVE_BLOCKED', `Archive destination already exists: ${destination}`);
-    if (sourceExists) {
-      await mkdir(path.dirname(destination), { recursive: true });
-      await rename(source, destination);
+    const moves: Array<{ from: string; to: string }> = [];
+    for (const [index, from] of sources.entries()) {
+      const to = destinations[index] as string;
+      const fromExists = await lstat(from).catch(() => null);
+      const toExists = await lstat(to).catch(() => null);
+      if (fromExists && toExists) throw new GrindError('ARCHIVE_BLOCKED', `Archive destination already exists: ${to}`);
+      if (fromExists) moves.push({ from, to });
+      else if (index === 0 && !toExists) throw new GrindError('OPERATION_INVALID', 'Neither archive source nor destination exists');
     }
-    else if (!destinationExists) throw new GrindError('OPERATION_INVALID', 'Neither archive source nor destination exists');
+    const [first, ...rest] = moves;
+    if (first !== undefined) {
+      await writeOperation(workspace, operation);
+      const move = async ({ from, to }: { from: string; to: string }) => {
+        await mkdir(path.dirname(to), { recursive: true });
+        await rename(from, to);
+      };
+      if (first.from === source) await undoingJournal(workspace, operation, () => move(first));
+      else await move(first);
+      for (const item of rest) await move(item);
+    }
     await writeOperation(workspace, updateOperation(operation, 'moved'));
-    const commit = await commitScoped(workspace, [source, destination], `Archive ${operation.target}`);
+    const commit = await commitScoped(workspace, [...sources, ...destinations], `Archive ${operation.target}`);
     await deleteOperation(workspace, operation.id);
     return { id: operation.target, archivedId: `_archive/${operation.target}`, dir: destination, commit };
   });
